@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.dev.vars
+.wrangler/
+coverage/
+backups/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.DS_Store
+
+# Local agent workflow state; not part of the product.
+.agents/
+.amazonq/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.opencode/
+.superplan/
+AGENTS.md
+CLAUDE.md

@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local development. OWNER_PASSWORD is accepted only on
+# localhost; production requires OWNER_PASSWORD_HASH instead.
+OWNER_PASSWORD=replace-with-a-local-passphrase
+OWNER_PASSWORD_HASH=
+SESSION_SECRET=replace-with-a-long-random-secret
