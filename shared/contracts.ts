@@ -35,6 +35,14 @@ export interface SessionState {
   authenticated: boolean;
 }
 
+export type WorkspaceUseCase = "personal" | "work" | "school";
+
+export interface WorkspaceState {
+  initialized: boolean;
+  name: string;
+  useCase: WorkspaceUseCase | null;
+}
+
 export interface ApiError {
   error: {
     code: string;

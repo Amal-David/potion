@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
-import type { BlockDocument, PageDetail, PageSummary, SessionState } from "../shared/contracts";
+import type { BlockDocument, PageDetail, PageSummary, SessionState, WorkspaceState, WorkspaceUseCase } from "../shared/contracts";
 import { EMPTY_DOCUMENT } from "../shared/contracts";
 import {
   DocumentValidationError,
@@ -79,6 +79,12 @@ interface PublishRow {
 
 interface SearchRow extends PageRow {
   rank?: number;
+}
+
+interface WorkspaceRow {
+  name: string;
+  use_case: WorkspaceUseCase;
+  initialized: number;
 }
 
 const app = new Hono<AppEnv>();
@@ -429,6 +435,49 @@ async function logout(context: AppContext) {
   }
   context.header("Set-Cookie", serializeSessionCookie("", context.req.url, 0));
   return context.json({ authenticated: false } satisfies SessionState);
+}
+
+async function workspaceState(context: AppContext) {
+  try {
+    const row = await context.env.DB.prepare(
+      "SELECT name, use_case, initialized FROM workspace_settings WHERE id = 1",
+    ).first<WorkspaceRow>();
+    return context.json({
+      initialized: row?.initialized === 1,
+      name: row?.name ?? "Quillflare",
+      useCase: row?.use_case ?? null,
+    } satisfies WorkspaceState);
+  } catch {
+    return jsonError(context, 500, "persistence_error", "Workspace settings could not be loaded");
+  }
+}
+
+async function updateWorkspace(context: AppContext) {
+  try {
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "useCase"]);
+    if (typeof payload.name !== "string") {
+      throw new DocumentValidationError("workspace name must be a string");
+    }
+    const name = payload.name.trim();
+    if (!name || name.length > 80) {
+      throw new DocumentValidationError("workspace name is empty or too long");
+    }
+    if (!(["personal", "work", "school"] as const).includes(payload.useCase as WorkspaceUseCase)) {
+      throw new DocumentValidationError("workspace use case is invalid");
+    }
+    const useCase = payload.useCase as WorkspaceUseCase;
+    const timestamp = nowIso();
+    await context.env.DB.prepare(
+      "INSERT INTO workspace_settings(id, name, use_case, initialized, created_at, updated_at) VALUES (1, ?1, ?2, 1, ?3, ?3) ON CONFLICT(id) DO UPDATE SET name = excluded.name, use_case = excluded.use_case, initialized = 1, updated_at = excluded.updated_at",
+    ).bind(name, useCase, timestamp).run();
+    return context.json({ initialized: true, name, useCase } satisfies WorkspaceState);
+  } catch (error) {
+    if (error instanceof DocumentValidationError) {
+      return jsonError(context, 400, "invalid_request", error.message);
+    }
+    return jsonError(context, 500, "persistence_error", "Workspace settings could not be saved");
+  }
 }
 
 async function listPages(context: AppContext) {
@@ -818,6 +867,8 @@ app.get("/api/session/status", sessionStatus);
 app.post("/api/session/login", login);
 app.post("/api/session/logout", logout);
 app.delete("/api/session", logout);
+app.get("/api/workspace", requireAuth, workspaceState);
+app.put("/api/workspace", requireAuth, updateWorkspace);
 app.get("/api/pages/tree", requireAuth, pageTree);
 app.get("/api/pages", requireAuth, listPages);
 app.post("/api/pages", requireAuth, createPage);

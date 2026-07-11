@@ -29,7 +29,10 @@ Status: implemented locally.
 
 - Deploy one Worker with Static Assets and one D1 database.
 - Sign in as the single owner without email or a custom domain.
+- Complete a guided workspace setup flow and land in a familiar monochrome workspace shell.
 - Create nested pages, edit structured blocks, search, archive, and restore content.
+- Navigate Home, Private pages, Templates, Settings, and Trash on desktop or mobile.
+- Insert blocks with slash commands and format selected text contextually.
 - Autosave with visible saving, saved, offline, and retryable error states.
 - Publish and unpublish a page at a stable public route.
 - Export a page or workspace as JSON and Markdown.
@@ -53,7 +56,7 @@ Status: implemented locally.
 ### V1 acceptance
 
 - A clean clone runs against local D1 from the README.
-- Login, create, persist, search, publish, public read, unpublish, and export work.
+- Login, onboarding, create, persist, search, publish, public read, unpublish, restore, and export work.
 - Private content is inaccessible without a valid session.
 - Public routes reveal only currently published, non-archived pages.
 - `pnpm check` passes the free-tier guard, typecheck, tests, and production build.

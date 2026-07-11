@@ -3,6 +3,8 @@ import type {
   PageDetail,
   PageSummary,
   SessionState,
+  WorkspaceState,
+  WorkspaceUseCase,
 } from "../shared/contracts";
 import { EMPTY_DOCUMENT } from "../shared/contracts";
 import { normalizeDocument } from "./document";
@@ -61,6 +63,19 @@ export function normalizeSession(value: unknown): SessionState {
       firstValue(session, ["authenticated", "isAuthenticated", "loggedIn"]),
       false,
     ),
+  };
+}
+
+export function normalizeWorkspace(value: unknown): WorkspaceState {
+  const payload = unwrap(value);
+  if (!isRecord(payload)) {
+    return { initialized: false, name: "Quillflare", useCase: null };
+  }
+  const useCase = firstValue(payload, ["useCase", "use_case"]);
+  return {
+    initialized: asBoolean(payload.initialized, false),
+    name: asString(payload.name, "Quillflare"),
+    useCase: useCase === "personal" || useCase === "work" || useCase === "school" ? useCase : null,
   };
 }
 
@@ -158,8 +173,20 @@ export const api = {
     await request<unknown>("/api/session/logout", { method: "POST" });
   },
 
-  async listPages(): Promise<PageSummary[]> {
-    return normalizePageList(await request<unknown>("/api/pages"));
+  async getWorkspace(): Promise<WorkspaceState> {
+    return normalizeWorkspace(await request<unknown>("/api/workspace"));
+  },
+
+  async setupWorkspace(input: { name: string; useCase: WorkspaceUseCase }): Promise<WorkspaceState> {
+    return normalizeWorkspace(await request<unknown>("/api/workspace", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }));
+  },
+
+  async listPages(includeArchived = false): Promise<PageSummary[]> {
+    const suffix = includeArchived ? "?includeArchived=true" : "";
+    return normalizePageList(await request<unknown>(`/api/pages${suffix}`));
   },
 
   async searchPages(query: string): Promise<PageSummary[]> {
@@ -173,10 +200,10 @@ export const api = {
     return page;
   },
 
-  async createPage(input: { title: string; parentId?: string | null }): Promise<PageDetail> {
+  async createPage(input: { title: string; parentId?: string | null; document?: BlockDocument }): Promise<PageDetail> {
     const page = normalizePageDetail(await request<unknown>("/api/pages", {
       method: "POST",
-      body: JSON.stringify({ title: input.title, parentId: input.parentId ?? null }),
+      body: JSON.stringify({ title: input.title, parentId: input.parentId ?? null, ...(input.document ? { document: input.document } : {}) }),
     }));
     if (!page) throw new ApiRequestError("The new page response was invalid.", 500, "INVALID_PAGE");
     return page;
@@ -194,8 +221,23 @@ export const api = {
     return page;
   },
 
+  async updatePageMetadata(pageId: string, input: { icon?: string | null; parentId?: string | null }): Promise<PageDetail> {
+    const page = normalizePageDetail(await request<unknown>(`/api/pages/${encodeURIComponent(pageId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }));
+    if (!page) throw new ApiRequestError("The updated page response was invalid.", 500, "INVALID_PAGE");
+    return page;
+  },
+
   async archivePage(pageId: string): Promise<void> {
     await request<unknown>(`/api/pages/${encodeURIComponent(pageId)}/archive`, { method: "POST" });
+  },
+
+  async restorePage(pageId: string): Promise<PageDetail> {
+    const page = normalizePageDetail(await request<unknown>(`/api/pages/${encodeURIComponent(pageId)}/unarchive`, { method: "POST" }));
+    if (!page) throw new ApiRequestError("The restored page response was invalid.", 500, "INVALID_PAGE");
+    return page;
   },
 
   async setPublished(pageId: string, published: boolean): Promise<PageDetail | null> {

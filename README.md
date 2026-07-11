@@ -2,13 +2,17 @@
 
 Quillflare is a self-owned writing and knowledge workspace. It is designed for one owner who wants a small, durable place to draft structured pages and publish selected pages without a separate SaaS account or storage product.
 
+The interface follows Notion's current monochrome workspace model: guided setup, a collapsible page tree, search and utility views, contextual formatting, slash commands, and a compact mobile editor. Quillflare keeps its own name and implementation while using those familiar interaction patterns.
+
 ## V1 scope
 
 V1 is intentionally narrow:
 
 - one password-gated owner workspace
+- persisted onboarding and workspace identity
 - nested pages with titles, slugs, icons, and ordering
-- block-based documents with local draft recovery
+- Home, Search, Templates, Settings, and Trash views
+- contextual block editing, slash commands, and local draft recovery
 - archive and publish states, including public page routes
 - a React client served by a Cloudflare Worker with D1 persistence
 
@@ -50,7 +54,7 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 | `pnpm build` | Type-check and build the client and Worker bundle |
 | `pnpm typecheck` | Run TypeScript project checks |
 | `pnpm test` | Run the Vitest suite once |
-| `pnpm check` | Run typecheck, tests, and the production build |
+| `pnpm check` | Run the free-tier guard, typecheck, tests, and production build |
 | `pnpm free-tier:check` | Reject Cloudflare bindings outside the V1 free-tier contract |
 | `pnpm password:hash` | Interactively generate the production owner password hash |
 | `pnpm db:migrate:local` | Apply D1 migrations to the local database |

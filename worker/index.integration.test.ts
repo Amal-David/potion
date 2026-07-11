@@ -43,9 +43,11 @@ describe("Quillflare Worker routes", () => {
       d1Databases: { DB: "quillflare-test" },
     });
     const database = await miniflare.getD1Database("DB");
-    const migration = await readFile("migrations/0001_quillflare.sql", "utf8");
-    for (const statement of migrationStatements(migration)) {
-      await database.prepare(statement).run();
+    for (const migrationPath of ["migrations/0001_quillflare.sql", "migrations/0002_workspace_settings.sql"]) {
+      const migration = await readFile(migrationPath, "utf8");
+      for (const statement of migrationStatements(migration)) {
+        await database.prepare(statement).run();
+      }
     }
     env = {
       ASSETS: { fetch: () => Promise.resolve(new Response("asset")) } as unknown as Fetcher,
@@ -119,6 +121,38 @@ describe("Quillflare Worker routes", () => {
     expect(response.status).toBe(200);
     const results = (await response.json()) as Array<{ id: string }>;
     expect(results.map((result) => result.id)).toContain(pageId);
+  });
+
+  it("persists onboarding state for returning sessions", async () => {
+    const fresh = await app.request(`${ORIGIN}/api/workspace`, { headers: { Cookie: cookie } }, env);
+    expect(fresh.status).toBe(200);
+    expect(await fresh.json()).toEqual({ initialized: false, name: "Quillflare", useCase: null });
+
+    const invalid = await app.request(
+      `${ORIGIN}/api/workspace`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie, Origin: ORIGIN },
+        body: JSON.stringify({ name: "", useCase: "unknown" }),
+      },
+      env,
+    );
+    expect(invalid.status).toBe(400);
+
+    const saved = await app.request(
+      `${ORIGIN}/api/workspace`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie, Origin: ORIGIN },
+        body: JSON.stringify({ name: "Acme workspace", useCase: "work" }),
+      },
+      env,
+    );
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ initialized: true, name: "Acme workspace", useCase: "work" });
+
+    const returning = await app.request(`${ORIGIN}/api/workspace`, { headers: { Cookie: cookie } }, env);
+    expect(await returning.json()).toEqual({ initialized: true, name: "Acme workspace", useCase: "work" });
   });
 
   it("exposes only published content and hides it again after unpublish", async () => {
