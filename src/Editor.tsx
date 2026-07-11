@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu, FloatingMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
@@ -33,6 +34,8 @@ function ToolButton({ label, active = false, onClick, children }: { label: strin
 export function BlockEditor({ document, onChange, readOnly = false }: EditorProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [slashQuery, setSlashQuery] = useState<string | null>(null);
+  const [selectedAction, setSelectedAction] = useState(0);
+  const [menuPosition, setMenuPosition] = useState({ top: 34, left: 0 });
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -52,6 +55,11 @@ export function BlockEditor({ document, onChange, readOnly = false }: EditorProp
       const text = $from.parent.textContent.slice(0, $from.parentOffset);
       const match = text.match(/^\/([^\s]*)$/);
       setSlashQuery(match ? match[1].toLowerCase() : null);
+      if (match) {
+        const frame = current.view.dom.closest(".editor-frame")?.getBoundingClientRect();
+        const cursor = current.view.coordsAtPos($from.pos);
+        if (frame) setMenuPosition({ top: cursor.bottom - frame.top + 5, left: Math.max(0, Math.min(cursor.left - frame.left, frame.width - 310)) });
+      }
     },
   });
 
@@ -99,15 +107,14 @@ export function BlockEditor({ document, onChange, readOnly = false }: EditorProp
     { label: "Image", detail: "Embed an image from a URL", keywords: "photo picture media", icon: ImagePlus, run: () => addImage() },
   ], [editor]);
 
-  if (!editor) return <div className="editor-loading" aria-label="Loading editor" />;
-
-  const filteredActions = actions.filter((action) => {
+  const filteredActions = useMemo(() => actions.filter((action) => {
     if (!slashQuery) return true;
     const haystack = `${action.label} ${action.keywords}`.toLowerCase();
     return haystack.includes(slashQuery);
-  });
+  }), [actions, slashQuery]);
 
   const runAction = (action: BlockAction) => {
+    if (!editor) return;
     if (slashQuery !== null) {
       const { $from } = editor.state.selection;
       editor.chain().focus().deleteRange({ from: $from.start(), to: $from.pos }).run();
@@ -117,12 +124,48 @@ export function BlockEditor({ document, onChange, readOnly = false }: EditorProp
     setMenuOpen(false);
   };
 
+  useEffect(() => { setSelectedAction(0); }, [menuOpen, slashQuery]);
+  useEffect(() => {
+    if (!editor) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (slashQuery === null && !menuOpen) return;
+      if (event.key === "Escape") { event.preventDefault(); setSlashQuery(null); setMenuOpen(false); return; }
+      if (!filteredActions.length) return;
+      if (event.key === "ArrowDown") { event.preventDefault(); setSelectedAction((index) => (index + 1) % filteredActions.length); }
+      if (event.key === "ArrowUp") { event.preventDefault(); setSelectedAction((index) => (index - 1 + filteredActions.length) % filteredActions.length); }
+      if (event.key === "Enter") { event.preventDefault(); runAction(filteredActions[Math.min(selectedAction, filteredActions.length - 1)]); }
+    };
+    editor.view.dom.addEventListener("keydown", handleKeyDown, true);
+    return () => editor.view.dom.removeEventListener("keydown", handleKeyDown, true);
+  }, [editor, filteredActions, menuOpen, selectedAction, slashQuery]);
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest(".slash-menu, .block-controls, .mobile-editor-toolbar")) return;
+      setMenuOpen(false);
+      if (!target?.closest(".editor-content")) setSlashQuery(null);
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
+  }, []);
+
+  if (!editor) return <div className="editor-loading" aria-label="Loading editor" />;
+
+  const toggleMenu = () => {
+    if (!menuOpen) {
+      const frame = editor.view.dom.closest(".editor-frame")?.getBoundingClientRect();
+      const cursor = editor.view.coordsAtPos(editor.state.selection.from);
+      if (frame) setMenuPosition({ top: cursor.bottom - frame.top + 5, left: Math.max(0, Math.min(cursor.left - frame.left, frame.width - 310)) });
+    }
+    setMenuOpen((open) => !open);
+  };
+
   const commandMenu = (slashQuery !== null || menuOpen) ? (
     <div className="slash-menu" role="menu" aria-label="Insert a block">
       <p>Basic blocks</p>
       <div className="slash-menu-list">
-        {filteredActions.length ? filteredActions.map(({ label, detail, icon: Icon, ...action }) => (
-          <button type="button" role="menuitem" key={label} onClick={() => runAction({ label, detail, icon: Icon, ...action })}>
+        {filteredActions.length ? filteredActions.map(({ label, detail, icon: Icon, ...action }, index) => (
+          <button type="button" role="menuitem" aria-selected={selectedAction === index} className={selectedAction === index ? "is-selected" : ""} key={label} onMouseEnter={() => setSelectedAction(index)} onClick={() => runAction({ label, detail, icon: Icon, ...action })}>
             <span className="slash-item-icon"><Icon size={18} /></span><span><strong>{label}</strong><small>{detail}</small></span>
           </button>
         )) : <div className="slash-empty">No blocks found</div>}
@@ -147,15 +190,15 @@ export function BlockEditor({ document, onChange, readOnly = false }: EditorProp
       </BubbleMenu> : null}
 
       {!readOnly ? <FloatingMenu editor={editor} options={FLOATING_OPTIONS} className="block-controls">
-        <button type="button" title="Add block" aria-label="Add block" onClick={() => setMenuOpen((open) => !open)}><Plus size={16} /></button>
-        <button type="button" title="Block options" aria-label="Block options" onClick={() => setMenuOpen((open) => !open)}><GripVertical size={16} /></button>
+        <button type="button" title="Add block" aria-label="Add block" aria-expanded={menuOpen} onClick={toggleMenu}><Plus size={16} /></button>
+        <button type="button" title="Block options" aria-label="Block options" aria-expanded={menuOpen} onClick={toggleMenu}><GripVertical size={16} /></button>
       </FloatingMenu> : null}
 
-      {slashQuery !== null || menuOpen ? <div className="slash-menu-anchor">{commandMenu}</div> : null}
+      {slashQuery !== null || menuOpen ? <div className="slash-menu-anchor" style={{ "--menu-top": `${menuPosition.top}px`, "--menu-left": `${menuPosition.left}px` } as CSSProperties}>{commandMenu}</div> : null}
       <EditorContent editor={editor} className="editor-content" />
 
       {!readOnly ? <div className="mobile-editor-toolbar" role="toolbar" aria-label="Editor tools">
-        <ToolButton label="Insert block" onClick={() => setMenuOpen((open) => !open)}><Plus size={17} /></ToolButton>
+        <ToolButton label="Insert block" onClick={toggleMenu}><Plus size={17} /></ToolButton>
         <ToolButton label="Bold" active={activeState.bold} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></ToolButton>
         <ToolButton label="Italic" active={activeState.italic} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></ToolButton>
         <ToolButton label="Link" active={activeState.link} onClick={addLink}><Link2 size={16} /></ToolButton>

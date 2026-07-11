@@ -4,7 +4,6 @@ import {
   Archive,
   ArrowUpRight,
   Check,
-  ChevronDown,
   ChevronRight,
   Copy,
   Download,
@@ -92,7 +91,7 @@ function relativeTime(value: string): string {
 
 function SaveStatus({ state }: { state: SaveState }) {
   if (state === "idle") return null;
-  return <span className={`notion-save-state state-${state}`}>{state === "saving" ? <LoaderCircle size={13} className="spin" /> : state === "saved" ? <Check size={13} /> : null}{state === "saving" ? "Saving..." : state === "saved" ? "Saved" : state === "offline" ? "Offline" : "Save failed"}</span>;
+  return <span className={`notion-save-state state-${state}`}>{state === "saving" ? <LoaderCircle size={13} className="spin" /> : state === "saved" ? <Check size={13} /> : null}<span>{state === "saving" ? "Saving..." : state === "saved" ? "Saved" : state === "offline" ? "Offline" : "Save failed"}</span></span>;
 }
 
 function PageTreeNode({ page, pages, depth, selectedId, favorites, onSelect, onCreateChild, onArchive }: {
@@ -115,7 +114,7 @@ function PageTreeNode({ page, pages, depth, selectedId, favorites, onSelect, onC
         </button>
         <div className="notion-row-actions">
           <button type="button" title={`Add a page inside ${page.title}`} aria-label={`Add a page inside ${page.title}`} onClick={() => onCreateChild(page.id)}><Plus size={13} /></button>
-          <button type="button" title={`Move ${page.title} to Trash`} aria-label={`Move ${page.title} to Trash`} onClick={() => onArchive(page)}><MoreHorizontal size={13} /></button>
+          <button type="button" title={`Move ${page.title} to Trash`} aria-label={`Move ${page.title} to Trash`} onClick={() => onArchive(page)}><Trash2 size={13} /></button>
         </div>
       </div>
       {children.length && expanded ? <TreeRows pages={pages} parentId={page.id} depth={depth + 1} selectedId={selectedId} favorites={favorites} onSelect={onSelect} onCreateChild={onCreateChild} onArchive={onArchive} /> : null}
@@ -145,7 +144,7 @@ function SearchDialog({ pages, onClose, onSelect }: { pages: PageSummary[]; onCl
 
   return <div className="dialog-scrim" role="presentation" onMouseDown={onClose}>
     <section className="search-dialog" role="dialog" aria-modal="true" aria-label="Search" onMouseDown={(event) => event.stopPropagation()}>
-      <div className="search-dialog-input"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your workspace" autoFocus /><kbd>ESC</kbd></div>
+      <div className="search-dialog-input"><Search size={16} /><input aria-label="Search your workspace" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your workspace" autoFocus /><kbd>ESC</kbd></div>
       <div className="search-dialog-results">
         <p>{query ? "Best matches" : "Recently edited"}</p>
         {loading ? <div className="dialog-empty"><LoaderCircle size={16} className="spin" /> Searching</div> : results.length ? results.map((page) => <button key={page.id} type="button" onClick={() => { onSelect(page.id); onClose(); }}><FileText size={15} /><span><strong>{page.title}</strong><small>Private · {relativeTime(page.updatedAt)}</small></span><ArrowUpRight size={13} /></button>) : <div className="dialog-empty">No results</div>}
@@ -162,9 +161,9 @@ function Sidebar({ workspace, pages, selectedId, favorites, view, collapsed, mob
   const favoritePages = pages.filter((page) => favorites.has(page.id));
   return <>
     {mobileOpen ? <button type="button" className="mobile-scrim" aria-label="Close navigation" onClick={onCloseMobile} /> : null}
-    <aside className={`notion-sidebar${collapsed ? " is-collapsed" : ""}${mobileOpen ? " is-mobile-open" : ""}`}>
+    <aside className={`notion-sidebar${collapsed ? " is-collapsed" : ""}${mobileOpen ? " is-mobile-open" : ""}`} aria-label="Workspace sidebar">
       <div className="workspace-switcher-row">
-        <button type="button" className="workspace-switcher" onClick={() => onView("settings")}><span className="workspace-avatar">{workspace.name.charAt(0).toUpperCase()}</span><strong>{workspace.name}</strong><ChevronDown size={13} /></button>
+        <button type="button" className="workspace-switcher" title="Open workspace settings" onClick={() => onView("settings")}><span className="workspace-avatar">{workspace.name.charAt(0).toUpperCase()}</span><strong>{workspace.name}</strong><Settings size={13} /></button>
         <button type="button" className="sidebar-icon-button" title="New page" aria-label="New page" onClick={onCreate}><Plus size={16} /></button>
         <button type="button" className="sidebar-icon-button mobile-sidebar-close" title="Close sidebar" aria-label="Close sidebar" onClick={onCloseMobile}><X size={16} /></button>
       </div>
@@ -175,7 +174,7 @@ function Sidebar({ workspace, pages, selectedId, favorites, view, collapsed, mob
       <div className="notion-sidebar-scroll">
         {favoritePages.length ? <section className="sidebar-section"><div className="sidebar-section-title"><span>Favorites</span></div><ul className="notion-page-list">{favoritePages.map((page) => <li key={page.id}><div className={`notion-page-row${selectedId === page.id ? " is-active" : ""}`}><button type="button" className="notion-page-link" onClick={() => onSelect(page.id)}><span className="notion-page-icon">{page.icon || <FileText size={14} />}</span><span>{page.title}</span></button></div></li>)}</ul></section> : null}
         <section className="sidebar-section">
-          <div className="sidebar-section-title"><button type="button" onClick={() => setPrivateOpen((open) => !open)}><ChevronRight size={11} className={privateOpen ? "is-open" : ""} />Private</button><button type="button" title="Add private page" aria-label="Add private page" onClick={onCreate}><Plus size={13} /></button></div>
+          <div className="sidebar-section-title"><button type="button" aria-expanded={privateOpen} onClick={() => setPrivateOpen((open) => !open)}><ChevronRight size={11} className={privateOpen ? "is-open" : ""} />Private</button><button type="button" title="Add private page" aria-label="Add private page" onClick={onCreate}><Plus size={13} /></button></div>
           {privateOpen ? <TreeRows pages={pages} parentId={null} depth={0} selectedId={selectedId} favorites={favorites} onSelect={onSelect} onCreateChild={onCreateChild} onArchive={onArchive} /> : null}
         </section>
       </div>
@@ -213,7 +212,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
   const pages = useMemo(() => allPages.filter((item) => !item.isArchived), [allPages]);
   const archivedPages = useMemo(() => allPages.filter((item) => item.isArchived), [allPages]);
   const [page, setPage] = useState<PageDetail | null>(null);
-  const [editorDocument, setEditorDocument] = useState<BlockDocument>(EMPTY_DOCUMENT);
+  const [editorState, setEditorState] = useState<{ pageId: string | null; document: BlockDocument }>({ pageId: null, document: EMPTY_DOCUMENT });
   const [title, setTitle] = useState("");
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<View>("home");
@@ -228,6 +227,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
   const [dirty, setDirty] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem("quillflare:favorites") ?? "[]") as string[]));
+  const editorDocument = page && editorState.pageId === page.id ? editorState.document : page?.document ?? EMPTY_DOCUMENT;
   const selectedIdRef = useRef<string | null>(null);
   const titleRef = useRef(title);
   const documentRef = useRef(editorDocument);
@@ -238,7 +238,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
 
   const applyPage = useCallback((detail: PageDetail) => {
     const draft = readDraft(detail.id);
-    setPage(detail); setTitle(detail.title); setEditorDocument(draft ?? detail.document); setRevision(detail.revision); setDirty(Boolean(draft)); setSaveState(draft ? "error" : "saved"); setView("page"); setActionMessage(""); setShareOpen(false); setPageMenuOpen(false);
+    setPage(detail); setTitle(detail.title); setEditorState({ pageId: detail.id, document: draft ?? detail.document }); setRevision(detail.revision); setDirty(Boolean(draft)); setSaveState(draft ? "error" : "saved"); setView("page"); setActionMessage(""); setShareOpen(false); setPageMenuOpen(false);
   }, []);
 
   const loadPages = useCallback(async () => { const next = await api.listPages(true); setAllPages(next); return next; }, []);
@@ -246,6 +246,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
 
   useEffect(() => { void loadPages().catch((error) => setActionMessage(errorMessage(error))).finally(() => setLoading(false)); }, [loadPages]);
   useEffect(() => { const keydown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(true); } if (event.key === "Escape") { setSearchOpen(false); setShareOpen(false); setPageMenuOpen(false); } }; window.addEventListener("keydown", keydown); return () => window.removeEventListener("keydown", keydown); }, []);
+  useEffect(() => { const pointerDown = (event: PointerEvent) => { const target = event.target as Element | null; if (target?.closest(".notion-popover, [data-popover-trigger]")) return; setShareOpen(false); setPageMenuOpen(false); }; window.addEventListener("pointerdown", pointerDown); return () => window.removeEventListener("pointerdown", pointerDown); }, []);
 
   const savePage = useCallback(async (pageId: string, nextTitle: string, nextDocument: BlockDocument, nextRevision: number) => {
     saveDraft(pageId, nextDocument);
@@ -285,8 +286,8 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
     <section className="notion-main">
       <header className="notion-topbar">
         <div className="topbar-left"><button type="button" className="mobile-menu" title="Open sidebar" aria-label="Open sidebar" onClick={() => setMobileSidebarOpen(true)}><Menu size={17} /></button><span>{view === "page" ? page?.title ?? "Untitled" : view === "home" ? "Home" : view === "templates" ? "Templates" : view === "trash" ? "Trash" : "Settings"}</span></div>
-        {view === "page" && page ? <div className="topbar-right"><SaveStatus state={saveState} /><button type="button" onClick={() => setShareOpen((open) => !open)}>Share</button><button type="button" title={favorites.has(page.id) ? "Remove from Favorites" : "Add to Favorites"} aria-label={favorites.has(page.id) ? "Remove from Favorites" : "Add to Favorites"} onClick={toggleFavorite}><Star size={16} fill={favorites.has(page.id) ? "currentColor" : "none"} /></button><button type="button" title="More" aria-label="More" onClick={() => setPageMenuOpen((open) => !open)}><MoreHorizontal size={17} /></button></div> : null}
-        {shareOpen && page ? <div className="notion-popover share-popover"><strong>Share</strong><div className="share-row"><span><strong>Publish to web</strong><small>Anyone with the link can view</small></span><button type="button" className={`notion-toggle${page.isPublished ? " is-on" : ""}`} aria-label="Publish to web" onClick={() => void publishPage()}><span /></button></div>{page.isPublished ? <button type="button" className="popover-action" onClick={() => void copyPublicLink()}><Copy size={14} /> Copy web link</button> : null}</div> : null}
+        {view === "page" && page ? <div className="topbar-right"><SaveStatus state={saveState} /><button type="button" data-popover-trigger aria-expanded={shareOpen} onClick={() => { setPageMenuOpen(false); setShareOpen((open) => !open); }}>Share</button><button type="button" title={favorites.has(page.id) ? "Remove from Favorites" : "Add to Favorites"} aria-label={favorites.has(page.id) ? "Remove from Favorites" : "Add to Favorites"} onClick={toggleFavorite}><Star size={16} fill={favorites.has(page.id) ? "currentColor" : "none"} /></button><button type="button" data-popover-trigger title="More" aria-label="More" aria-expanded={pageMenuOpen} onClick={() => { setShareOpen(false); setPageMenuOpen((open) => !open); }}><MoreHorizontal size={17} /></button></div> : null}
+        {shareOpen && page ? <div className="notion-popover share-popover"><strong>Share</strong><div className="share-row"><span><strong>Publish to web</strong><small>Anyone with the link can view</small></span><button type="button" role="switch" aria-checked={page.isPublished} className={`notion-toggle${page.isPublished ? " is-on" : ""}`} aria-label="Publish to web" onClick={() => void publishPage()}><span /></button></div>{page.isPublished ? <button type="button" className="popover-action" onClick={() => void copyPublicLink()}><Copy size={14} /> Copy web link</button> : null}</div> : null}
         {pageMenuOpen && page ? <div className="notion-popover page-menu"><button type="button" onClick={() => void exportContent("markdown", true)}><Download size={14} /> Export as Markdown</button><button type="button" onClick={() => void exportContent("json", true)}><Download size={14} /> Export as JSON</button><div className="menu-divider" /><button type="button" onClick={() => void archivePage(page)}><Archive size={14} /> Move to Trash</button></div> : null}
       </header>
       {actionMessage ? <div className="notion-toast" role="status">{actionMessage}<button type="button" aria-label="Dismiss" onClick={() => setActionMessage("")}><X size={13} /></button></div> : null}
@@ -294,7 +295,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
       {view === "templates" ? <TemplatesView onUse={(template) => void createPage(null, template.document, template.title)} /> : null}
       {view === "trash" ? <TrashView pages={archivedPages} onRestore={(candidate) => void restorePage(candidate)} /> : null}
       {view === "settings" ? <SettingsView workspace={workspace} onSave={renameWorkspace} onExport={(format) => void exportContent(format)} onLogout={() => void onLogout()} /> : null}
-      {view === "page" && page ? <main className="notion-page-view"><article className="notion-page-column"><div className="page-hover-actions">{page.icon ? null : <button type="button" onClick={() => void chooseIcon()}>Add icon</button>}</div>{page.icon ? <button type="button" className="page-icon-large" title="Change icon" aria-label="Change page icon" onClick={() => void chooseIcon()}>{page.icon}</button> : null}<input className="notion-title-input" value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} placeholder="Untitled" aria-label="Page title" />{loadingPage ? <div className="editor-loading" /> : <Suspense fallback={<div className="editor-loading" />}><BlockEditor key={page.id} document={editorDocument} onChange={(next) => { setEditorDocument(next); setDirty(true); }} /></Suspense>}</article></main> : null}
+      {view === "page" && page ? <main className="notion-page-view"><article className="notion-page-column"><div className="page-hover-actions">{page.icon ? null : <button type="button" onClick={() => void chooseIcon()}>Add icon</button>}</div>{page.icon ? <button type="button" className="page-icon-large" title="Change icon" aria-label="Change page icon" onClick={() => void chooseIcon()}>{page.icon}</button> : null}<input className="notion-title-input" value={title} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} placeholder="Untitled" aria-label="Page title" />{loadingPage ? <div className="editor-loading" /> : <Suspense fallback={<div className="editor-loading" />}><BlockEditor key={page.id} document={editorDocument} onChange={(next) => { if (selectedIdRef.current !== page.id) return; setEditorState((current) => current.pageId === page.id ? { pageId: page.id, document: next } : current); setDirty(true); }} /></Suspense>}</article></main> : null}
     </section>
     {searchOpen ? <SearchDialog pages={pages} onClose={() => setSearchOpen(false)} onSelect={(id) => void selectPage(id)} /> : null}
   </div>;

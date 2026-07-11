@@ -64,7 +64,7 @@ export function Onboarding({ onComplete }: { onComplete: (workspace: WorkspaceSt
             <p className="onboarding-subtitle">This helps us prepare a useful starting point.</p>
             <div className="use-case-list">
               {USE_CASES.map(({ value, title, detail, icon: Icon }) => (
-                <button key={value} type="button" className={`use-case-option${useCase === value ? " is-selected" : ""}`} onClick={() => setUseCase(value)}>
+                <button key={value} type="button" aria-pressed={useCase === value} className={`use-case-option${useCase === value ? " is-selected" : ""}`} onClick={() => setUseCase(value)}>
                   <span className="use-case-icon"><Icon size={20} /></span>
                   <span><strong>{title}</strong><small>{detail}</small></span>
                   <span className="selection-radio" aria-hidden="true" />
