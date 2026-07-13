@@ -27,7 +27,7 @@ Status: implemented and deployed on Cloudflare Free.
 
 ### Outcomes
 
-- Deploy one Worker with Static Assets and one D1 database.
+- Deploy one Pages project with a Pages Function, Static Assets, and one D1 database.
 - Bootstrap an initial owner account without email or a custom domain, then sign in with an account username or email and password.
 - Collaborate as an owner, editor, or viewer through secure invitation links without requiring email.
 - Complete a guided workspace setup flow and land in a familiar monochrome workspace shell.
@@ -47,8 +47,8 @@ Status: implemented and deployed on Cloudflare Free.
 
 ### Architecture
 
-- React, Vite, and TipTap client delivered through Worker Static Assets.
-- Hono API in the same Worker.
+- React, Vite, and TipTap client delivered through Pages Static Assets.
+- Hono API in the same Pages Function on the Workers runtime.
 - D1 tables for pages, block documents, bounded revisions, accounts, memberships, invitations, user-bound sessions, and publish state.
 - PBKDF2 bootstrap and account-password verification with signed HTTP-only sessions.
 - No-store public responses in V1 so unpublish takes effect immediately.
@@ -61,7 +61,7 @@ Status: implemented and deployed on Cloudflare Free.
 - Private content is inaccessible without a valid session.
 - Public routes reveal only currently published, non-archived pages.
 - `pnpm check` passes the free-tier guard, typecheck, tests, and production build.
-- Deployment needs no runtime product beyond one Workers Free Worker with Static Assets and one D1 database.
+- Deployment needs no runtime product beyond one Pages Free project with a Function, Static Assets, and one D1 database.
 - Owner, editor, and viewer permissions are enforced server-side; invitations are single-use, expiring, revocable, and hash-at-rest.
 
 ## V2: Structured Knowledge And Agents
@@ -112,7 +112,7 @@ Status: the first collections slice is implemented; agent access, imports, bulk 
 - Workers AI features for summaries, titles, task extraction, and search enrichment.
 - Version comparison and restore UI.
 - Optional R2 attachments after the operator explicitly enables R2 and accepts its account setup.
-- Custom domains only when the account has an eligible zone; `workers.dev` remains supported.
+- Custom domains only when the account has an eligible zone; the branded `pages.dev` deployment remains supported without one.
 - Scheduled backup and restore checks within available free quotas.
 
 ### V3 constraints
@@ -131,7 +131,7 @@ Status: the first collections slice is implemented; agent access, imports, bulk 
 
 ## Success Measures
 
-- A new owner reaches the editor on `workers.dev` in under 15 minutes.
+- A new owner reaches the editor on `pages.dev` in under 15 minutes.
 - No acknowledged edit is lost after reload or a transient save failure.
 - Publish and unpublish visibility changes are immediate.
 - A workspace can be recovered from D1 SQL or exported JSON without proprietary tooling.

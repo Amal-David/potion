@@ -15,6 +15,12 @@ const validConfig = {
   d1_databases: [{ binding: "DB", database_name: "potion" }],
 };
 
+const validPagesConfig = {
+  name: "potion-cloud",
+  pages_build_output_dir: "./dist/client",
+  d1_databases: [{ binding: "DB", database_name: "potion" }],
+};
+
 describe("check-free-tier helpers", () => {
   it("parses comments, trailing commas, and comment-like strings", () => {
     const config = parseJsonc(`
@@ -34,6 +40,10 @@ describe("check-free-tier helpers", () => {
 
   it("accepts exactly Static Assets and one D1 binding", () => {
     expect(validateFreeTierConfig(validConfig)).toEqual({ ok: true, errors: [] });
+  });
+
+  it("accepts the implicit Static Assets binding in a Pages Functions deployment", () => {
+    expect(validateFreeTierConfig(validPagesConfig)).toEqual({ ok: true, errors: [] });
   });
 
   it.each([
@@ -73,7 +83,7 @@ describe("check-free-tier helpers", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors).toEqual([
-      "Missing Static Assets: expected an `assets` configuration.",
+      "Missing Static Assets: expected an `assets` configuration or `pages_build_output_dir`.",
       "Invalid D1 bindings: expected exactly one entry in `d1_databases`, found 2.",
     ]);
   });

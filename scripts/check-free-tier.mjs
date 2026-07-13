@@ -148,11 +148,12 @@ export function validateFreeTierConfig(config) {
     return { ok: false, errors: ["The Wrangler config root must be a JSON object."] };
   }
 
-  if (!Object.prototype.hasOwnProperty.call(config, "assets")) {
-    errors.push("Missing Static Assets: expected an `assets` configuration.");
-  } else if (!isRecord(config.assets)) {
+  const hasPagesAssets = typeof config.pages_build_output_dir === "string" && config.pages_build_output_dir.trim() !== "";
+  if (!Object.prototype.hasOwnProperty.call(config, "assets") && !hasPagesAssets) {
+    errors.push("Missing Static Assets: expected an `assets` configuration or `pages_build_output_dir`.");
+  } else if (Object.prototype.hasOwnProperty.call(config, "assets") && !isRecord(config.assets)) {
     errors.push("Invalid Static Assets: `assets` must be an object.");
-  } else if (typeof config.assets.binding !== "string" || config.assets.binding.trim() === "") {
+  } else if (isRecord(config.assets) && (typeof config.assets.binding !== "string" || config.assets.binding.trim() === "")) {
     errors.push("Invalid Static Assets: `assets.binding` must be a non-empty binding name.");
   }
 

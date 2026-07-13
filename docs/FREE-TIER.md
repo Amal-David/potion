@@ -2,7 +2,7 @@
 
 The limits below are the current published Cloudflare Free-plan values at the time of writing. Recheck the linked official pages before a production change because Cloudflare can change plan limits.
 
-**Free means zero required spend while usage stays within the published quotas. It does not mean unlimited service.** Potion requires one Worker with Static Assets and one D1 database; it does not require R2, email delivery, or another Cloudflare binding. Do not rotate disposable accounts or shard quota across accounts.
+**Free means zero required spend while usage stays within the published quotas. It does not mean unlimited service.** Potion requires one Pages project with a Function, Static Assets, and one D1 database; it does not require R2, email delivery, or another Cloudflare binding. Do not rotate disposable accounts or shard quota across accounts.
 
 ## Workers Free limits
 
@@ -41,7 +41,7 @@ Sources: [Cloudflare D1 pricing and usage](https://developers.cloudflare.com/d1/
 
 | Capability | Service boundary | Cost status |
 | --- | --- | --- |
-| Accounts, roles, secure invitation links | The required Worker, Static Assets, and one D1 database | Included in the Free footprint, subject to the limits above. |
+| Accounts, roles, secure invitation links | The required Pages Function, Static Assets, and one D1 database | Included in the Free footprint, subject to the limits above. |
 | Invitation email | Optional external provider reached through outbound `fetch`; no Cloudflare binding | Optional. Provider free tiers, limits, and terms can change. |
 | Cloudflare Email Sending | Cloudflare Workers Paid | Pending feature, commonly described as roughly $5/month but not a price guarantee. |
 | Realtime editing, large attachments, high-volume delivery, or larger-scale operations | Additional services selected for the workload | Outside the Free footprint; evaluate current pricing and limits before enabling. |
@@ -56,6 +56,6 @@ Fail closed means the product refuses an operation when it cannot prove that the
 - An invitation token is stored only as a hash, may be used once, expires, and can be revoked. A missing email configuration must leave link creation available rather than weaken invitation checks.
 - If D1 returns a quota, availability, or write error, a save, archive, publish, or unpublish operation must return an explicit error. The UI may keep a local draft, but it must not display a failed save as successful.
 - If request or database usage cannot be measured or the configured budget has been reached, protected writes stop until the operator verifies capacity. Public static assets may continue to be served by Cloudflare, but that is not evidence that protected API operations are healthy.
-- A Worker error, a Cloudflare limit response, and a successful application response are different states. Clients and operators must not treat a limit error as a successful write.
+- A Function error, a Cloudflare limit response, and a successful application response are different states. Clients and operators must not treat a limit error as a successful write.
 
-The checked-in Worker validates bounded documents and collection views, paginates collection rows, fails protected writes explicitly on D1 errors, and retains retryable local page drafts. The repository-level `pnpm free-tier:check` command also rejects Cloudflare bindings outside Potion's free-tier contract.
+The checked-in Function validates bounded documents and collection views, paginates collection rows, fails protected writes explicitly on D1 errors, and retains retryable local page drafts. The repository-level `pnpm free-tier:check` command also rejects Cloudflare bindings outside Potion's free-tier contract.

@@ -8,7 +8,7 @@ The interface follows Notion's current monochrome workspace model: guided setup,
 
 Potion keeps a deliberately small deployment footprint:
 
-- one Cloudflare Worker with Worker Static Assets and one D1 database on Cloudflare Free
+- one Cloudflare Pages project with a Pages Function, Static Assets, and one D1 database on Cloudflare Free
 - an initial owner account, followed by owner, editor, and viewer accounts
 - secure link invitations for editors and viewers, without requiring email
 - persisted onboarding and workspace identity
@@ -17,15 +17,15 @@ Potion keeps a deliberately small deployment footprint:
 - contextual block editing, slash commands, and local draft recovery
 - lightweight databases with typed properties and table, list, and board views
 - archive and publish states, including public page routes
-- a React client served by a Cloudflare Worker with D1 persistence
+- a React client served by Cloudflare Pages with a Hono Function and D1 persistence
 
-File uploads, R2, realtime collaboration, billing, and multi-workspace tenancy are outside this scope. The current Free deployment is [potion.amaldavid77773524.workers.dev](https://potion.amaldavid77773524.workers.dev). See [docs/COLLABORATION.md](docs/COLLABORATION.md) for account, role, invitation, and optional-email behavior.
+File uploads, R2, realtime collaboration, billing, and multi-workspace tenancy are outside this scope. The current Free deployment is [potion-cloud.pages.dev](https://potion-cloud.pages.dev). See [docs/COLLABORATION.md](docs/COLLABORATION.md) for account, role, invitation, and optional-email behavior.
 
 ## Stack
 
 - React 19, Vite, and TipTap
-- Hono on Cloudflare Workers
-- Cloudflare Workers Static Assets for the client bundle
+- Hono on Cloudflare Pages Functions using the Workers runtime
+- Cloudflare Pages Static Assets for the client bundle
 - Cloudflare D1 for application data
 - TypeScript, Vitest, and pnpm
 
@@ -34,7 +34,7 @@ File uploads, R2, realtime collaboration, billing, and multi-workspace tenancy a
 Requirements: Node.js, Corepack, and a Cloudflare-compatible `pnpm` install. The repository pins `pnpm@10.15.1` through `package.json`.
 
 ```bash
-git clone <repository-url> potion
+git clone https://github.com/Amal-David/potion.git
 cd potion
 corepack enable
 pnpm install
@@ -55,6 +55,7 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 | --- | --- |
 | `pnpm dev` | Start the Vite development server |
 | `pnpm build` | Type-check and build the client and Worker bundle |
+| `pnpm build:pages` | Build the app and prepare the advanced-mode Pages Function |
 | `pnpm typecheck` | Run TypeScript project checks |
 | `pnpm test` | Run the Vitest suite once |
 | `pnpm check` | Run the free-tier guard, typecheck, tests, and production build |
@@ -62,7 +63,8 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 | `pnpm password:hash` | Interactively generate a PBKDF2 password hash for bootstrap or account setup |
 | `pnpm db:migrate:local` | Apply D1 migrations to the local database |
 | `pnpm db:migrate:remote` | Apply D1 migrations to the configured remote database |
-| `pnpm run deploy` | Deploy the Worker and Static Assets with Wrangler |
+| `pnpm run deploy` | Deploy the production app to `potion-cloud.pages.dev` |
+| `pnpm deploy:worker` | Upload the route-disabled Worker rollback version |
 
 ## Cost boundary
 

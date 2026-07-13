@@ -1,6 +1,6 @@
 # Collaboration
 
-Potion collaboration uses the existing deployment footprint: one Cloudflare Worker with Static Assets and one D1 database on Cloudflare Free. It does not require email, a custom domain, R2, Durable Objects, or another binding.
+Potion collaboration uses the existing deployment footprint: one Cloudflare Pages project with a Pages Function, Static Assets, and one D1 database on Cloudflare Free. It does not require email, a custom domain, R2, Durable Objects, or another binding.
 
 ## Accounts and bootstrap
 
@@ -16,7 +16,7 @@ After the owner exists, accounts authenticate with a username or email plus thei
 | Editor | Read and create pages; edit, archive, restore, and publish pages. Cannot manage members or invitations. |
 | Viewer | Read workspace and page content only. Cannot change pages, publishing, members, or invitations. |
 
-Authorization is enforced by the Worker, not only by the client UI.
+Authorization is enforced by the Pages Function, not only by the client UI.
 
 ## Invitation links
 
@@ -28,7 +28,7 @@ Email is not required: an owner can copy and share the secure link directly.
 
 ## Optional invitation email
 
-To send an invitation through an external provider, configure all of these Worker secrets:
+To send an invitation through an external provider, configure all of these Pages secrets:
 
 ```text
 EMAIL_PROVIDER
