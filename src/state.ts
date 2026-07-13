@@ -4,7 +4,7 @@ import { normalizeDocument } from "./document";
 export type SaveState = "idle" | "saving" | "saved" | "offline" | "error";
 
 export function draftStorageKey(pageId: string): string {
-  return `quillflare:draft:${pageId}`;
+  return `potion:draft:${pageId}`;
 }
 
 export function saveDraft(pageId: string, document: BlockDocument, storage?: Storage): void {

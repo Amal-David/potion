@@ -444,7 +444,7 @@ async function workspaceState(context: AppContext) {
     ).first<WorkspaceRow>();
     return context.json({
       initialized: row?.initialized === 1,
-      name: row?.name ?? "Quillflare",
+      name: row?.name ?? "Potion",
       useCase: row?.use_case ?? null,
     } satisfies WorkspaceState);
   } catch {
@@ -842,7 +842,7 @@ async function exportWorkspace(context: AppContext, format: "json" | "markdown")
     }
     if (format === "json") {
       context.header("Content-Type", "application/json; charset=UTF-8");
-      context.header("Content-Disposition", "attachment; filename=\"quillflare-workspace.json\"");
+      context.header("Content-Disposition", "attachment; filename=\"potion-workspace.json\"");
       const bounded = { version: 1, exportedAt: nowIso(), pages: [] as PageDetail[] };
       for (const page of pages) {
         const candidate = { ...bounded, pages: [...bounded.pages, page] };
@@ -853,7 +853,7 @@ async function exportWorkspace(context: AppContext, format: "json" | "markdown")
     }
     const markdown = pages.map((page) => `${"#".repeat(Math.max(1, Math.min(6, page.parentId ? 2 : 1)))} ${page.title}\n\n${page.document.content.map(markdownNode).join("")}`).join("\n").slice(0, MAX_DOCUMENT_BYTES);
     context.header("Content-Type", "text/markdown; charset=UTF-8");
-    context.header("Content-Disposition", "attachment; filename=\"quillflare-workspace.md\"");
+    context.header("Content-Disposition", "attachment; filename=\"potion-workspace.md\"");
     return context.body(markdown);
   } catch {
     return jsonError(context, 500, "export_error", "Workspace could not be exported");
@@ -861,7 +861,7 @@ async function exportWorkspace(context: AppContext, format: "json" | "markdown")
 }
 
 app.use("/api/*", sameOriginMutationProtection);
-app.get("/api/health", (context) => context.json({ ok: true, service: "quillflare" }));
+app.get("/api/health", (context) => context.json({ ok: true, service: "potion" }));
 app.get("/api/session", sessionStatus);
 app.get("/api/session/status", sessionStatus);
 app.post("/api/session/login", login);

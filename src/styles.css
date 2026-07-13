@@ -26,7 +26,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #191919; outline-
 .spin { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.quill-mark {
+.potion-mark {
   display: inline-grid; width: 30px; height: 30px; place-items: center;
   border: 2px solid #191919; border-radius: 3px; background: #fff;
   color: #191919; font-family: Georgia, serif; font-size: 20px; font-weight: 700;
@@ -41,7 +41,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #191919; outline-
   min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 12px; color: var(--muted); font-size: 14px;
 }
-.loading-shell .quill-mark { margin-bottom: 12px; }
+.loading-shell .potion-mark { margin-bottom: 12px; }
 .error-shell h1, .error-shell p { margin: 0; }
 .error-shell h1 { color: var(--ink); font-size: 20px; }
 

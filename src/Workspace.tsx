@@ -226,7 +226,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [dirty, setDirty] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
-  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem("quillflare:favorites") ?? "[]") as string[]));
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem("potion:favorites") ?? "[]") as string[]));
   const editorDocument = page && editorState.pageId === page.id ? editorState.document : page?.document ?? EMPTY_DOCUMENT;
   const selectedIdRef = useRef<string | null>(null);
   const titleRef = useRef(title);
@@ -275,7 +275,7 @@ export function Workspace({ workspace: initialWorkspace, onWorkspaceChange, onLo
   const restorePage = async (candidate: PageSummary) => { const restored = await api.restorePage(candidate.id); setAllPages((current) => current.map((item) => item.id === restored.id ? restored : item)); };
   const publishPage = async () => { if (!page) return; if (dirtyRef.current && !(await saveNow())) return; const updated = await api.setPublished(page.id, !page.isPublished); if (updated) { setPage(updated); setAllPages((current) => current.map((item) => item.id === updated.id ? updated : item)); } };
   const copyPublicLink = async () => { if (!page?.isPublished) return; await navigator.clipboard.writeText(page.publicUrl ? new URL(page.publicUrl, window.location.origin).toString() : `${window.location.origin}/p/${page.slug}`); setActionMessage("Link copied"); window.setTimeout(() => setActionMessage(""), 1500); };
-  const toggleFavorite = () => { if (!page) return; const next = new Set(favorites); if (next.has(page.id)) next.delete(page.id); else next.add(page.id); setFavorites(next); localStorage.setItem("quillflare:favorites", JSON.stringify([...next])); };
+  const toggleFavorite = () => { if (!page) return; const next = new Set(favorites); if (next.has(page.id)) next.delete(page.id); else next.add(page.id); setFavorites(next); localStorage.setItem("potion:favorites", JSON.stringify([...next])); };
   const chooseIcon = async () => { if (!page) return; const icon = window.prompt("Choose an emoji for this page", page.icon ?? "✦"); if (icon === null) return; const updated = await api.updatePageMetadata(page.id, { icon: icon.trim() || null }); setPage(updated); setAllPages((current) => current.map((item) => item.id === updated.id ? updated : item)); };
   const exportContent = async (format: "json" | "markdown", pageOnly = false) => { const result = await api.export(format, pageOnly ? page?.id : undefined); const url = URL.createObjectURL(result.blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = result.filename; anchor.click(); URL.revokeObjectURL(url); };
   const renameWorkspace = async (name: string) => { if (!workspace.useCase) return; const updated = await api.setupWorkspace({ name, useCase: workspace.useCase }); setWorkspace(updated); onWorkspaceChange(updated); };

@@ -1,10 +1,10 @@
-# Quillflare Product Requirements
+# Potion Product Requirements
 
 ## Product
 
-Quillflare is a self-owned writing and knowledge workspace that runs entirely on a user's Cloudflare account. It combines a focused block editor with a Pagecast-style publishing path: private source pages live in D1, while selected pages receive stable public URLs.
+Potion is a self-owned writing and knowledge workspace that runs entirely on a user's Cloudflare account. It combines a focused block editor with a Pagecast-style publishing path: private source pages live in D1, while selected pages receive stable public URLs.
 
-The product is free-tier first, not unlimited. A normal personal workspace must require no paid Cloudflare product, custom domain, transactional email provider, or external database. When a published quota is reached, Quillflare fails explicitly instead of silently dropping content or routing around account limits.
+The product is free-tier first, not unlimited. A normal personal workspace must require no paid Cloudflare product, custom domain, transactional email provider, or external database. When a published quota is reached, Potion fails explicitly instead of silently dropping content or routing around account limits.
 
 ## Users
 
@@ -109,7 +109,7 @@ Status: implemented locally.
 ### V3 constraints
 
 - Collaboration and AI are optional modules, not requirements for opening existing pages.
-- Quillflare reports approaching limits before enabling high-write or high-request workflows.
+- Potion reports approaching limits before enabling high-write or high-request workflows.
 - No feature silently upgrades an account or creates billable usage.
 
 ## Non-goals

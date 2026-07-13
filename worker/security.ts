@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 
-export const SESSION_COOKIE = "quillflare_session";
+export const SESSION_COOKIE = "potion_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 export const PBKDF2_FALLBACK_ITERATIONS = 150_000;
 
@@ -131,7 +131,7 @@ export async function verifyConfiguredPassword(
     return false;
   }
 
-  const salt = utf8("quillflare-development-password-fallback-v1");
+  const salt = utf8("potion-development-password-fallback-v1");
   const expected = await deriveBits(developmentPassword, salt, PBKDF2_FALLBACK_ITERATIONS, 32);
   const actual = await deriveBits(password, salt, PBKDF2_FALLBACK_ITERATIONS, 32);
   return equalBytes(actual, expected);
@@ -153,7 +153,7 @@ export async function signSessionToken(token: string, secret: string): Promise<s
     throw new Error("SESSION_SECRET is not configured");
   }
   const key = await crypto.subtle.importKey("raw", utf8(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = await crypto.subtle.sign("HMAC", key, utf8(`quillflare-session-v1:${token}`));
+  const signature = await crypto.subtle.sign("HMAC", key, utf8(`potion-session-v1:${token}`));
   return `${token}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 

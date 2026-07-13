@@ -6,13 +6,13 @@ import {
 } from "./check-free-tier.mjs";
 
 const validConfig = {
-  name: "quillflare",
+  name: "potion",
   main: "worker/index.ts",
   assets: {
     binding: "ASSETS",
     directory: "./dist/client",
   },
-  d1_databases: [{ binding: "DB", database_name: "quillflare" }],
+  d1_databases: [{ binding: "DB", database_name: "potion" }],
 };
 
 describe("check-free-tier helpers", () => {
@@ -23,7 +23,7 @@ describe("check-free-tier helpers", () => {
         "homepage": "https://example.test/a//b",
         "assets": { "binding": "ASSETS", },
         "d1_databases": [
-          { "binding": "DB", "database_name": "quillflare", },
+          { "binding": "DB", "database_name": "potion", },
         ], /* block comment */
       }
     `);
@@ -81,7 +81,7 @@ describe("check-free-tier helpers", () => {
   it("requires a binding name on both required resources", () => {
     const result = validateFreeTierConfig({
       assets: { directory: "./dist/client" },
-      d1_databases: [{ database_name: "quillflare" }],
+      d1_databases: [{ database_name: "potion" }],
     });
 
     expect(result.ok).toBe(false);

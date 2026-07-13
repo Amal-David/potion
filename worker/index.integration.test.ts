@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app, { type Env } from "./index";
 import { encodePbkdf2Hash } from "./security";
 
-const ORIGIN = "https://quillflare.test";
+const ORIGIN = "https://potion.test";
 const PASSWORD = "correct horse battery staple";
 
 function migrationStatements(source: string): string[] {
@@ -29,7 +29,7 @@ function migrationStatements(source: string): string[] {
   return statements;
 }
 
-describe("Quillflare Worker routes", () => {
+describe("Potion Worker routes", () => {
   let miniflare: Miniflare;
   let env: Env;
   let cookie = "";
@@ -40,10 +40,10 @@ describe("Quillflare Worker routes", () => {
     miniflare = new Miniflare({
       modules: true,
       script: "export default { fetch() { return new Response('asset') } }",
-      d1Databases: { DB: "quillflare-test" },
+      d1Databases: { DB: "potion-test" },
     });
     const database = await miniflare.getD1Database("DB");
-    for (const migrationPath of ["migrations/0001_quillflare.sql", "migrations/0002_workspace_settings.sql"]) {
+    for (const migrationPath of ["migrations/0001_potion.sql", "migrations/0002_workspace_settings.sql"]) {
       const migration = await readFile(migrationPath, "utf8");
       for (const statement of migrationStatements(migration)) {
         await database.prepare(statement).run();
@@ -82,7 +82,7 @@ describe("Quillflare Worker routes", () => {
     );
     expect(login.status).toBe(200);
     cookie = login.headers.get("Set-Cookie")?.split(";")[0] ?? "";
-    expect(cookie).toContain("quillflare_session=");
+    expect(cookie).toContain("potion_session=");
 
     const created = await app.request(
       `${ORIGIN}/api/pages`,
@@ -126,7 +126,7 @@ describe("Quillflare Worker routes", () => {
   it("persists onboarding state for returning sessions", async () => {
     const fresh = await app.request(`${ORIGIN}/api/workspace`, { headers: { Cookie: cookie } }, env);
     expect(fresh.status).toBe(200);
-    expect(await fresh.json()).toEqual({ initialized: false, name: "Quillflare", useCase: null });
+    expect(await fresh.json()).toEqual({ initialized: false, name: "Potion", useCase: null });
 
     const invalid = await app.request(
       `${ORIGIN}/api/workspace`,

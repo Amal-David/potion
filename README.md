@@ -1,8 +1,8 @@
-# Quillflare
+# Potion
 
-Quillflare is a self-owned writing and knowledge workspace. It is designed for one owner who wants a small, durable place to draft structured pages and publish selected pages without a separate SaaS account or storage product.
+Potion is a self-owned writing and knowledge workspace. It is designed for one owner who wants a small, durable place to draft structured pages and publish selected pages without a separate SaaS account or storage product.
 
-The interface follows Notion's current monochrome workspace model: guided setup, a collapsible page tree, search and utility views, contextual formatting, slash commands, and a compact mobile editor. Quillflare keeps its own name and implementation while using those familiar interaction patterns.
+The interface follows Notion's current monochrome workspace model: guided setup, a collapsible page tree, search and utility views, contextual formatting, slash commands, and a compact mobile editor. Potion keeps its own name and implementation while using those familiar interaction patterns.
 
 ## V1 scope
 
@@ -31,8 +31,8 @@ Teams, multi-user permissions, billing, file uploads, and R2 are outside V1. V1 
 Requirements: Node.js, Corepack, and a Cloudflare-compatible `pnpm` install. The repository pins `pnpm@10.15.1` through `package.json`.
 
 ```bash
-git clone <repository-url> quillflare
-cd quillflare
+git clone <repository-url> potion
+cd potion
 corepack enable
 pnpm install
 cp .dev.vars.example .dev.vars

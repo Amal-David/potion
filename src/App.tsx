@@ -15,7 +15,7 @@ function errorMessage(error: unknown): string {
 }
 
 function ProductMark() {
-  return <span className="quill-mark" aria-hidden="true">Q</span>;
+  return <span className="potion-mark" aria-hidden="true">P</span>;
 }
 
 function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
@@ -39,7 +39,7 @@ function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void>
 
   return (
     <main className="login-shell">
-      <div className="login-wordmark"><ProductMark /><span>Quillflare</span></div>
+      <div className="login-wordmark"><ProductMark /><span>Potion</span></div>
       <section className="login-panel" aria-labelledby="login-title">
         <h1 id="login-title">Log in to your workspace</h1>
         <p>Enter the owner passphrase for this private workspace.</p>
@@ -99,10 +99,10 @@ export function App() {
   };
 
   if (bootState === "loading") {
-    return <main className="loading-shell"><ProductMark /><LoaderCircle size={17} className="spin" /><span>Opening Quillflare...</span></main>;
+    return <main className="loading-shell"><ProductMark /><LoaderCircle size={17} className="spin" /><span>Opening Potion...</span></main>;
   }
   if (bootState === "error") {
-    return <main className="error-shell"><AlertCircle size={20} /><h1>Quillflare could not open</h1><p>{error}</p><button type="button" className="notion-primary" onClick={() => window.location.reload()}>Try again</button></main>;
+    return <main className="error-shell"><AlertCircle size={20} /><h1>Potion could not open</h1><p>{error}</p><button type="button" className="notion-primary" onClick={() => window.location.reload()}>Try again</button></main>;
   }
   if (bootState === "login") return <LoginScreen onLogin={login} />;
   if (bootState === "onboarding") {

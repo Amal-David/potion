@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "quillflare",
+  "name": "potion",
   "main": "worker/index.ts",
   "compatibility_date": "2026-07-11",
   "assets": {
@@ -15,7 +15,7 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "quillflare",
+      "database_name": "potion",
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }

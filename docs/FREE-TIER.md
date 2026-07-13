@@ -2,11 +2,11 @@
 
 The limits below are the current published Cloudflare Free-plan values at the time of writing. Recheck the linked official pages before a production change because Cloudflare can change plan limits.
 
-**Free means zero required spend while usage stays within the published quotas. It does not mean unlimited service.** Quillflare V1 does not require R2. Do not rotate disposable accounts or shard quota across accounts.
+**Free means zero required spend while usage stays within the published quotas. It does not mean unlimited service.** Potion V1 does not require R2. Do not rotate disposable accounts or shard quota across accounts.
 
 ## Workers Free limits
 
-| Resource | Current Free limit | Quillflare guardrail |
+| Resource | Current Free limit | Potion guardrail |
 | --- | ---: | --- |
 | Worker requests | 100,000 requests per account per day, resetting at midnight UTC | Track daily requests and reserve headroom for login, saves, publishing, and health checks. |
 | CPU time | 10 ms per HTTP request | Keep request handlers small; use indexed D1 queries and bounded payloads. |
@@ -17,13 +17,13 @@ Source: [Cloudflare Workers platform limits](https://developers.cloudflare.com/w
 
 ## D1 Free limits
 
-| Resource | Current Free limit | Quillflare guardrail |
+| Resource | Current Free limit | Potion guardrail |
 | --- | ---: | --- |
 | Rows read | 5,000,000 rows per account per day | Select only required columns, use indexes, paginate page lists, and avoid unbounded scans. |
 | Rows written | 100,000 rows per account per day | Batch intentional writes, avoid autosaving unchanged documents, and do not retry blindly. |
 | Total storage | 5 GB per account | Monitor database size and keep old exports outside D1. |
 | Maximum database size | 500 MB per database | Keep V1 on one compact database and reject oversized content before writing. |
-| Databases | 10 databases per account | Use one `quillflare` database. A second database is for a deliberate recovery or test operation, not quota sharding. |
+| Databases | 10 databases per account | Use one `potion` database. A second database is for a deliberate recovery or test operation, not quota sharding. |
 
 Sources: [Cloudflare D1 pricing and usage](https://developers.cloudflare.com/d1/platform/pricing/) for daily read/write/storage allowances and [Cloudflare D1 limits](https://developers.cloudflare.com/d1/platform/limits/) for database size and database count.
 

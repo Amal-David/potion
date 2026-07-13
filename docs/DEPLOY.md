@@ -1,6 +1,6 @@
 # Deploy on Cloudflare Free
 
-This guide deploys Quillflare as one Cloudflare Worker with Worker Static Assets and one Cloudflare D1 database. R2 is not required for V1.
+This guide deploys Potion as one Cloudflare Worker with Worker Static Assets and one Cloudflare D1 database. R2 is not required for V1.
 
 **Free means zero required spend while usage stays within Cloudflare's free quotas. It does not mean unlimited service.** Do not rotate disposable accounts or split data across accounts to avoid limits.
 
@@ -24,7 +24,7 @@ The login command opens Cloudflare's authorization flow. Stop if `whoami` does n
 Create the remote database once:
 
 ```bash
-pnpm exec wrangler d1 create quillflare
+pnpm exec wrangler d1 create potion
 ```
 
 Wrangler prints a database UUID. In `wrangler.jsonc`, replace only the placeholder value of `d1_databases[0].database_id` with that UUID:
@@ -35,7 +35,7 @@ Wrangler prints a database UUID. In `wrangler.jsonc`, replace only the placehold
 
 Keep these values aligned with the Worker and migration files:
 
-- database name: `quillflare`
+- database name: `potion`
 - binding: `DB`
 - migrations directory: `migrations`
 
@@ -43,7 +43,7 @@ Confirm the database and binding target:
 
 ```bash
 pnpm exec wrangler d1 list
-pnpm exec wrangler d1 info quillflare
+pnpm exec wrangler d1 info potion
 ```
 
 Do not create a second database as a quota workaround. V1 is designed around one database.
@@ -54,7 +54,7 @@ Run the committed migrations against the remote database. If `migrations/` is ab
 
 ```bash
 pnpm db:migrate:remote
-pnpm exec wrangler d1 migrations list quillflare --remote
+pnpm exec wrangler d1 migrations list potion --remote
 ```
 
 The migration command prompts before applying changes. Review the list and stop if the target database or migration set is unexpected. For local development, use the separate local database:
@@ -119,7 +119,7 @@ Cloudflare does not consider this guide proof of a live deployment. Verify the a
 curl -i https://<worker-name>.<account-subdomain>.workers.dev/api/health
 ```
 
-The current health route returns `{"ok":true,"service":"quillflare"}` when that route is present in the deployed Worker. Treat any other response as a deployment or backend-contract issue, not as a successful launch.
+The current health route returns `{"ok":true,"service":"potion"}` when that route is present in the deployed Worker. Treat any other response as a deployment or backend-contract issue, not as a successful launch.
 
 ## 6. First deploy checklist
 

@@ -69,12 +69,12 @@ export function normalizeSession(value: unknown): SessionState {
 export function normalizeWorkspace(value: unknown): WorkspaceState {
   const payload = unwrap(value);
   if (!isRecord(payload)) {
-    return { initialized: false, name: "Quillflare", useCase: null };
+    return { initialized: false, name: "Potion", useCase: null };
   }
   const useCase = firstValue(payload, ["useCase", "use_case"]);
   return {
     initialized: asBoolean(payload.initialized, false),
-    name: asString(payload.name, "Quillflare"),
+    name: asString(payload.name, "Potion"),
     useCase: useCase === "personal" || useCase === "work" || useCase === "school" ? useCase : null,
   };
 }
@@ -262,7 +262,7 @@ export const api = {
 
     const disposition = response.headers.get("Content-Disposition") ?? "";
     const filenameMatch = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i);
-    const fallback = pageId ? `quillflare-page.${extension}` : `quillflare-export.${extension}`;
+    const fallback = pageId ? `potion-page.${extension}` : `potion-export.${extension}`;
     return {
       blob: await response.blob(),
       filename: filenameMatch?.[1] ? decodeURIComponent(filenameMatch[1]) : fallback,

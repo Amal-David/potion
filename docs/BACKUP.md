@@ -1,6 +1,6 @@
 # Backup, restore, and product export
 
-Quillflare data is valuable content, not disposable cache. Keep at least one export outside Cloudflare and test a restore before relying on it.
+Potion data is valuable content, not disposable cache. Keep at least one export outside Cloudflare and test a restore before relying on it.
 
 **Free means zero required spend while usage stays within Cloudflare's free quotas. It does not mean unlimited service.** Backups do not require R2. Do not use disposable account rotation or quota sharding as a backup strategy.
 
@@ -10,9 +10,9 @@ Wrangler exports the D1 schema and data as a SQL file. Store the export outside 
 
 ```bash
 mkdir -p backups
-pnpm exec wrangler d1 export quillflare \
+pnpm exec wrangler d1 export potion \
   --remote \
-  --output="backups/quillflare-$(date -u +%Y%m%dT%H%M%SZ).sql"
+  --output="backups/potion-$(date -u +%Y%m%dT%H%M%SZ).sql"
 ```
 
 Check that the file is non-empty, encrypt it at rest, and keep a copy in storage that is independent of the Cloudflare account. Do not commit `backups/` or upload it to a public bucket.
@@ -24,20 +24,20 @@ The official procedure is [D1 import and export](https://developers.cloudflare.c
 Restore into a fresh empty D1 database when possible so the original remains available for comparison:
 
 ```bash
-pnpm exec wrangler d1 create quillflare-restore
-pnpm exec wrangler d1 execute quillflare-restore \
+pnpm exec wrangler d1 create potion-restore
+pnpm exec wrangler d1 execute potion-restore \
   --remote \
-  --file="backups/quillflare-YYYYMMDDTHHMMSSZ.sql"
+  --file="backups/potion-YYYYMMDDTHHMMSSZ.sql"
 ```
 
 Replace the filename with the verified export. Validate the restored schema and representative pages before pointing the Worker at the restored database. A restore changes data; do not apply an old export to the active database without an explicit decision and a current export first.
 
-For an in-place SQL restore, use the same command with `quillflare` only after confirming that the SQL is from the intended database and that the import is safe for its current schema:
+For an in-place SQL restore, use the same command with `potion` only after confirming that the SQL is from the intended database and that the import is safe for its current schema:
 
 ```bash
-pnpm exec wrangler d1 execute quillflare \
+pnpm exec wrangler d1 execute potion \
   --remote \
-  --file="backups/quillflare-YYYYMMDDTHHMMSSZ.sql"
+  --file="backups/potion-YYYYMMDDTHHMMSSZ.sql"
 ```
 
 The SQL export and restore path is separate from migrations. After recovery, reconcile the restored schema with the committed migration history before deploying application code.
@@ -47,14 +47,14 @@ The SQL export and restore path is separate from migrations. After recovery, rec
 D1 Time Travel is an additional recovery option for supported production databases. It is always on, but its Free retention window and restore behavior are plan limits. Inspect the database first:
 
 ```bash
-pnpm exec wrangler d1 info quillflare
-pnpm exec wrangler d1 time-travel info quillflare
+pnpm exec wrangler d1 info potion
+pnpm exec wrangler d1 time-travel info potion
 ```
 
 Restore only after recording the bookmark or timestamp and confirming the destructive impact:
 
 ```bash
-pnpm exec wrangler d1 time-travel restore quillflare \
+pnpm exec wrangler d1 time-travel restore potion \
   --bookmark="PASTE_VERIFIED_BOOKMARK_HERE"
 ```
 

@@ -52,7 +52,7 @@ export function Onboarding({ onComplete }: { onComplete: (workspace: WorkspaceSt
   return (
     <main className="onboarding-shell">
       <header className="onboarding-header">
-        <div className="product-wordmark"><span className="quill-mark">Q</span><span>Quillflare</span></div>
+        <div className="product-wordmark"><span className="potion-mark">P</span><span>Potion</span></div>
         <div className="onboarding-progress" aria-label={`Step ${step} of 2`}><span className="is-active" /><span className={step === 2 ? "is-active" : ""} /></div>
       </header>
 
@@ -60,7 +60,7 @@ export function Onboarding({ onComplete }: { onComplete: (workspace: WorkspaceSt
         {step === 1 ? (
           <>
             <p className="onboarding-kicker">Set up your workspace</p>
-            <h1 id="onboarding-title">How are you planning to use Quillflare?</h1>
+            <h1 id="onboarding-title">How are you planning to use Potion?</h1>
             <p className="onboarding-subtitle">This helps us prepare a useful starting point.</p>
             <div className="use-case-list">
               {USE_CASES.map(({ value, title, detail, icon: Icon }) => (
