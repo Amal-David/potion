@@ -23,7 +23,7 @@ The product is free-tier first, not unlimited. A normal personal workspace must 
 
 ## V1: Personal Workspace And Collaboration
 
-Status: implemented locally.
+Status: implemented and deployed on Cloudflare Free.
 
 ### Outcomes
 
@@ -66,16 +66,24 @@ Status: implemented locally.
 
 ## V2: Structured Knowledge And Agents
 
+Status: the first collections slice is implemented; agent access, imports, bulk publishing, and usage reporting remain pending.
+
 ### Outcomes
 
 - Add lightweight databases without attempting full Notion parity.
 - Make agent access explicit, scoped, and observable.
 - Improve import, templates, and bulk publishing while preserving V1 exports.
 
-### Scope
+### Shipped collections slice
 
-- Collections with text, number, date, select, checkbox, URL, and relation fields.
+- Collections with text, number, date, select, checkbox, and URL fields.
 - Table, board, and list views with filters and sorting.
+- Page-backed collection rows that open in the existing editor.
+- Paginated row APIs, saved view configuration, and owner/editor/viewer enforcement.
+
+### Remaining V2 scope
+
+- Relation fields.
 - Page and collection templates.
 - Scoped API tokens for page, collection, search, and publish operations.
 - HTML, Markdown, and Pagecast report import.

@@ -137,7 +137,7 @@ function scopeLabel(prefix, key) {
 function addForbiddenBindingErrors(scope, prefix, errors) {
   for (const [key, label] of Object.entries(FORBIDDEN_BINDINGS)) {
     if (Object.prototype.hasOwnProperty.call(scope, key)) {
-      errors.push(`${scopeLabel(prefix, key)} declares ${label}, which is not allowed in the V1 free-tier lane.`);
+      errors.push(`${scopeLabel(prefix, key)} declares ${label}, which is not allowed in Potion's free-tier lane.`);
     }
   }
 }
@@ -218,12 +218,12 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd()) {
 
   const result = validateFreeTierConfig(config);
   if (!result.ok) {
-    console.error("V1 free-tier config check failed:");
+    console.error("Potion free-tier config check failed:");
     console.error(formatValidationErrors(result.errors));
     return 1;
   }
 
-  console.log("V1 free-tier config OK: Static Assets + 1 D1 binding; no paid/non-required bindings detected.");
+  console.log("Potion free-tier config OK: Static Assets + 1 D1 binding; no paid/non-required bindings detected.");
   return 0;
 }
 

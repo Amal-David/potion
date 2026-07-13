@@ -1,6 +1,19 @@
 import type {
   AcceptInvitationResponse,
   BlockDocument,
+  CollectionDetail,
+  CollectionFilter,
+  CollectionProperty,
+  CollectionPropertyType,
+  CollectionRow,
+  CollectionRowsPage,
+  CollectionSelectOption,
+  CollectionSort,
+  CollectionSummary,
+  CollectionValue,
+  CollectionView,
+  CollectionViewConfig,
+  CollectionViewType,
   CurrentUser,
   InvitationPreview,
   InvitationDelivery,
@@ -204,6 +217,98 @@ export function normalizePageList(value: unknown): PageSummary[] {
   });
 }
 
+function asCollectionValue(value: unknown): CollectionValue | undefined {
+  return value === null || typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)) ? value : undefined;
+}
+
+function normalizeCollectionProperty(value: unknown): CollectionProperty | null {
+  if (!isRecord(value) || typeof value.id !== "string") return null;
+  const collectionId = firstValue(value, ["collectionId", "collection_id"]);
+  const type = value.type;
+  if (typeof collectionId !== "string" || (type !== "text" && type !== "number" && type !== "date" && type !== "select" && type !== "checkbox" && type !== "url")) return null;
+  const options = Array.isArray(value.options) ? value.options.flatMap((option) => {
+    if (!isRecord(option) || typeof option.id !== "string" || typeof option.name !== "string") return [];
+    return [{ id: option.id, name: option.name }];
+  }) : [];
+  return { id: value.id, collectionId, name: asString(value.name, "Property"), type, options, position: asNumber(value.position, 0) };
+}
+
+function normalizeCollectionViewConfig(value: unknown): CollectionViewConfig {
+  if (!isRecord(value)) return { visiblePropertyIds: [], groupPropertyId: null, filter: null, sort: null };
+  const visiblePropertyIds = Array.isArray(value.visiblePropertyIds) ? value.visiblePropertyIds.filter((id): id is string => typeof id === "string") : [];
+  const filterRecord = isRecord(value.filter) ? value.filter : null;
+  const filterValue = filterRecord ? asCollectionValue(filterRecord.value) : undefined;
+  const filter: CollectionFilter | null = filterRecord && typeof filterRecord.propertyId === "string" && (filterRecord.operator === "equals" || filterRecord.operator === "not_equals" || filterRecord.operator === "contains" || filterRecord.operator === "is_empty" || filterRecord.operator === "is_not_empty")
+    ? { propertyId: filterRecord.propertyId, operator: filterRecord.operator, ...(filterValue === undefined ? {} : { value: filterValue }) }
+    : null;
+  const sortRecord = isRecord(value.sort) ? value.sort : null;
+  const sort: CollectionSort | null = sortRecord && typeof sortRecord.propertyId === "string" && (sortRecord.direction === "asc" || sortRecord.direction === "desc")
+    ? { propertyId: sortRecord.propertyId, direction: sortRecord.direction }
+    : null;
+  return {
+    visiblePropertyIds,
+    groupPropertyId: typeof value.groupPropertyId === "string" ? value.groupPropertyId : null,
+    filter,
+    sort,
+  };
+}
+
+function normalizeCollectionView(value: unknown): CollectionView | null {
+  if (!isRecord(value) || typeof value.id !== "string") return null;
+  const collectionId = firstValue(value, ["collectionId", "collection_id"]);
+  if (typeof collectionId !== "string" || (value.type !== "table" && value.type !== "list" && value.type !== "board")) return null;
+  return { id: value.id, collectionId, name: asString(value.name, "View"), type: value.type, config: normalizeCollectionViewConfig(value.config), position: asNumber(value.position, 0) };
+}
+
+function normalizeCollectionSummary(value: unknown): CollectionSummary | null {
+  if (!isRecord(value) || typeof value.id !== "string") return null;
+  return {
+    id: value.id,
+    name: asString(value.name, "Untitled collection"),
+    description: typeof value.description === "string" ? value.description : "",
+    rowCount: asNumber(firstValue(value, ["rowCount", "row_count"]), 0),
+    updatedAt: asString(firstValue(value, ["updatedAt", "updated_at"]), new Date(0).toISOString()),
+  };
+}
+
+export function normalizeCollectionDetail(value: unknown): CollectionDetail | null {
+  const payload = unwrap(value);
+  const summary = normalizeCollectionSummary(payload);
+  if (!summary || !isRecord(payload)) return null;
+  return {
+    ...summary,
+    properties: Array.isArray(payload.properties) ? payload.properties.flatMap((property) => normalizeCollectionProperty(property) ?? []) : [],
+    views: Array.isArray(payload.views) ? payload.views.flatMap((view) => normalizeCollectionView(view) ?? []) : [],
+  };
+}
+
+export function normalizeCollectionList(value: unknown): CollectionSummary[] {
+  const payload = unwrap(value);
+  const entries = Array.isArray(payload) ? payload : isRecord(payload) && Array.isArray(payload.collections) ? payload.collections : [];
+  return entries.flatMap((entry) => normalizeCollectionSummary(entry) ?? []);
+}
+
+function normalizeCollectionRow(value: unknown): CollectionRow | null {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.collectionId !== "string") return null;
+  const page = normalizePageSummary(value.page);
+  if (!page) return null;
+  const values: Record<string, CollectionValue> = {};
+  if (isRecord(value.values)) {
+    for (const [propertyId, propertyValue] of Object.entries(value.values)) {
+      const normalized = asCollectionValue(propertyValue);
+      if (normalized !== undefined) values[propertyId] = normalized;
+    }
+  }
+  return { id: value.id, collectionId: value.collectionId, page, position: asNumber(value.position, 0), values, updatedAt: asString(value.updatedAt, page.updatedAt) };
+}
+
+export function normalizeCollectionRowsPage(value: unknown): CollectionRowsPage {
+  const payload = unwrap(value);
+  if (!isRecord(payload)) return { rows: [], nextCursor: null };
+  const rows = Array.isArray(payload.rows) ? payload.rows.flatMap((row) => normalizeCollectionRow(row) ?? []) : [];
+  return { rows, nextCursor: typeof payload.nextCursor === "string" ? payload.nextCursor : null };
+}
+
 async function readBody(response: Response): Promise<unknown> {
   const text = await response.text();
   if (!text) return null;
@@ -336,6 +441,68 @@ export const api = {
 
   async revokeInvitation(invitationId: string): Promise<void> {
     await request<unknown>(`/api/workspace/invitations/${encodeURIComponent(invitationId)}`, { method: "DELETE" });
+  },
+
+  async listCollections(): Promise<CollectionSummary[]> {
+    return normalizeCollectionList(await request<unknown>("/api/collections"));
+  },
+
+  async getCollection(collectionId: string): Promise<CollectionDetail> {
+    const collection = normalizeCollectionDetail(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}`));
+    if (!collection) throw new ApiRequestError("The collection response was invalid.", 500, "INVALID_COLLECTION");
+    return collection;
+  },
+
+  async createCollection(input: { name: string; description?: string }): Promise<CollectionDetail> {
+    const collection = normalizeCollectionDetail(await request<unknown>("/api/collections", { method: "POST", body: JSON.stringify(input) }));
+    if (!collection) throw new ApiRequestError("The new collection response was invalid.", 500, "INVALID_COLLECTION");
+    return collection;
+  },
+
+  async updateCollection(collectionId: string, input: { name?: string; description?: string }): Promise<CollectionDetail> {
+    const collection = normalizeCollectionDetail(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}`, { method: "PATCH", body: JSON.stringify(input) }));
+    if (!collection) throw new ApiRequestError("The updated collection response was invalid.", 500, "INVALID_COLLECTION");
+    return collection;
+  },
+
+  async createCollectionProperty(collectionId: string, input: { name: string; type: CollectionPropertyType; options?: CollectionSelectOption[] }): Promise<CollectionProperty> {
+    const property = normalizeCollectionProperty(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/properties`, { method: "POST", body: JSON.stringify(input) }));
+    if (!property) throw new ApiRequestError("The property response was invalid.", 500, "INVALID_COLLECTION_PROPERTY");
+    return property;
+  },
+
+  async createCollectionView(collectionId: string, input: { name: string; type: CollectionViewType; config?: CollectionViewConfig }): Promise<CollectionView> {
+    const view = normalizeCollectionView(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/views`, { method: "POST", body: JSON.stringify(input) }));
+    if (!view) throw new ApiRequestError("The view response was invalid.", 500, "INVALID_COLLECTION_VIEW");
+    return view;
+  },
+
+  async updateCollectionView(collectionId: string, viewId: string, input: { name?: string; type?: CollectionViewType; config?: CollectionViewConfig }): Promise<CollectionView> {
+    const view = normalizeCollectionView(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/views/${encodeURIComponent(viewId)}`, { method: "PATCH", body: JSON.stringify(input) }));
+    if (!view) throw new ApiRequestError("The updated view response was invalid.", 500, "INVALID_COLLECTION_VIEW");
+    return view;
+  },
+
+  async listCollectionRows(collectionId: string, cursor?: string | null, limit = 50): Promise<CollectionRowsPage> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set("cursor", cursor);
+    return normalizeCollectionRowsPage(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/rows?${params.toString()}`));
+  },
+
+  async createCollectionRow(collectionId: string, input: { title: string; values?: Record<string, CollectionValue> }): Promise<CollectionRow> {
+    const row = normalizeCollectionRow(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/rows`, { method: "POST", body: JSON.stringify(input) }));
+    if (!row) throw new ApiRequestError("The row response was invalid.", 500, "INVALID_COLLECTION_ROW");
+    return row;
+  },
+
+  async updateCollectionRow(collectionId: string, rowId: string, input: { title?: string; values?: Record<string, CollectionValue>; position?: number }): Promise<CollectionRow> {
+    const row = normalizeCollectionRow(await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/rows/${encodeURIComponent(rowId)}`, { method: "PATCH", body: JSON.stringify(input) }));
+    if (!row) throw new ApiRequestError("The updated row response was invalid.", 500, "INVALID_COLLECTION_ROW");
+    return row;
+  },
+
+  async deleteCollectionRow(collectionId: string, rowId: string): Promise<void> {
+    await request<unknown>(`/api/collections/${encodeURIComponent(collectionId)}/rows/${encodeURIComponent(rowId)}`, { method: "DELETE" });
   },
 
   async listPages(includeArchived = false): Promise<PageSummary[]> {

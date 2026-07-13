@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { api, normalizePageDetail, normalizePageList, normalizeSession, normalizeWorkspace } from "./api";
+import { api, normalizeCollectionDetail, normalizeCollectionList, normalizeCollectionRowsPage, normalizePageDetail, normalizePageList, normalizeSession, normalizeWorkspace } from "./api";
 
 describe("API response normalization", () => {
   it("accepts contract payloads nested under data", () => {
@@ -25,6 +25,21 @@ describe("API response normalization", () => {
     expect(page).toEqual(expect.objectContaining({ id: "page-1", revision: 3, isPublished: true }));
     expect(page?.document.content[0]).toEqual(expect.objectContaining({ type: "paragraph" }));
     expect(page?.publicUrl).toBe("https://example.com/notes");
+  });
+
+  it("normalizes collection details, saved views, and page-backed rows", () => {
+    const detail = normalizeCollectionDetail({
+      data: {
+        id: "collection-1", name: "Roadmap", row_count: 2,
+        properties: [{ id: "status", collection_id: "collection-1", name: "Status", type: "select", options: [{ id: "todo", name: "Todo" }] }],
+        views: [{ id: "board", collection_id: "collection-1", name: "Board", type: "board", config: { visiblePropertyIds: ["status"], groupPropertyId: "status", filter: null, sort: null } }],
+      },
+    });
+    const page = normalizeCollectionRowsPage({ rows: [{ id: "row-1", collectionId: "collection-1", page: { id: "page-1", title: "Ship" }, values: { status: "todo" } }], nextCursor: "1" });
+
+    expect(detail).toMatchObject({ id: "collection-1", rowCount: 2, properties: [{ id: "status", type: "select" }], views: [{ type: "board", config: { groupPropertyId: "status" } }] });
+    expect(page).toMatchObject({ rows: [{ id: "row-1", page: { id: "page-1" }, values: { status: "todo" } }], nextCursor: "1" });
+    expect(normalizeCollectionList({ collections: [{ id: "collection-1", name: "Roadmap", rowCount: 2 }] })).toEqual([expect.objectContaining({ id: "collection-1", rowCount: 2 })]);
   });
 
   it("uses the authenticated backend export routes for page downloads", async () => {

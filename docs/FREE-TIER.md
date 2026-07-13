@@ -22,7 +22,7 @@ Source: [Cloudflare Workers platform limits](https://developers.cloudflare.com/w
 | Rows read | 5,000,000 rows per account per day | Select only required columns, use indexes, paginate page lists, and avoid unbounded scans. |
 | Rows written | 100,000 rows per account per day | Batch intentional writes, avoid autosaving unchanged documents, and do not retry blindly. |
 | Total storage | 5 GB per account | Monitor database size and keep old exports outside D1. |
-| Maximum database size | 500 MB per database | Keep V1 on one compact database and reject oversized content before writing. |
+| Maximum database size | 500 MB per database | Keep Potion on one compact database and reject oversized content before writing. |
 | Databases | 10 databases per account | Use one `potion` database. A second database is for a deliberate recovery or test operation, not quota sharding. |
 
 Sources: [Cloudflare D1 pricing and usage](https://developers.cloudflare.com/d1/platform/pricing/) for daily read/write/storage allowances and [Cloudflare D1 limits](https://developers.cloudflare.com/d1/platform/limits/) for database size and database count.
@@ -35,7 +35,7 @@ Sources: [Cloudflare D1 pricing and usage](https://developers.cloudflare.com/d1/
 - Save only changed documents. Treat duplicate or retrying writes as a correctness and quota problem.
 - Keep private content in D1 and authenticated API responses. Static Assets are for the client bundle and public assets, not private page data.
 - When a budget is nearly exhausted, pause non-essential writes and exports and show an explicit service-unavailable state. Do not silently switch to a paid resource.
-- Do not add R2 to V1 to hide growth. R2 is optional future storage, not a V1 requirement.
+- Do not add R2 to hide growth. R2 is optional future storage, not a required service.
 
 ## Collaboration cost boundary
 
@@ -58,4 +58,4 @@ Fail closed means the product refuses an operation when it cannot prove that the
 - If request or database usage cannot be measured or the configured budget has been reached, protected writes stop until the operator verifies capacity. Public static assets may continue to be served by Cloudflare, but that is not evidence that protected API operations are healthy.
 - A Worker error, a Cloudflare limit response, and a successful application response are different states. Clients and operators must not treat a limit error as a successful write.
 
-The checked-in Worker validates bounded documents, fails protected writes explicitly on D1 errors, and the client retains retryable local drafts. The repository-level `pnpm free-tier:check` command also rejects Cloudflare bindings outside the V1 contract.
+The checked-in Worker validates bounded documents and collection views, paginates collection rows, fails protected writes explicitly on D1 errors, and retains retryable local page drafts. The repository-level `pnpm free-tier:check` command also rejects Cloudflare bindings outside Potion's free-tier contract.

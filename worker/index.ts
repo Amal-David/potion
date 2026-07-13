@@ -1,6 +1,26 @@
 import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
-import type { BlockDocument, PageDetail, PageSummary, SessionState, WorkspaceState, WorkspaceUseCase } from "../shared/contracts";
+import type {
+  BlockDocument,
+  CollectionDetail,
+  CollectionFilter,
+  CollectionProperty,
+  CollectionPropertyType,
+  CollectionRow,
+  CollectionRowsPage,
+  CollectionSelectOption,
+  CollectionSort,
+  CollectionSummary,
+  CollectionValue,
+  CollectionView,
+  CollectionViewConfig,
+  CollectionViewType,
+  PageDetail,
+  PageSummary,
+  SessionState,
+  WorkspaceState,
+  WorkspaceUseCase,
+} from "../shared/contracts";
 import { EMPTY_DOCUMENT } from "../shared/contracts";
 import {
   DocumentValidationError,
@@ -114,6 +134,39 @@ interface WorkspaceRow {
   initialized: number;
 }
 
+interface CollectionRecord {
+  id: string;
+  name: string;
+  description: string;
+  row_count: number;
+  updated_at: string;
+}
+
+interface CollectionPropertyRecord {
+  id: string;
+  collection_id: string;
+  name: string;
+  type: CollectionPropertyType;
+  options_json: string;
+  position: number;
+}
+
+interface CollectionViewRecord {
+  id: string;
+  collection_id: string;
+  name: string;
+  type: CollectionViewType;
+  config_json: string;
+  position: number;
+}
+
+interface CollectionRowRecord extends PageRow {
+  row_id: string;
+  collection_id: string;
+  row_position: number;
+  row_updated_at: string;
+}
+
 const app = new Hono<AppEnv>();
 const MAX_JSON_BODY_BYTES = 1_000_000;
 const MAX_TITLE_LENGTH = 240;
@@ -122,6 +175,11 @@ const MAX_QUERY_LENGTH = 120;
 const MAX_ICON_LENGTH = 64;
 const MAX_SEARCH_RESULTS = 50;
 const MAX_REVISIONS = 50;
+const MAX_COLLECTION_NAME_LENGTH = 120;
+const MAX_COLLECTION_DESCRIPTION_LENGTH = 1_000;
+const MAX_COLLECTION_PROPERTIES = 50;
+const MAX_COLLECTION_OPTIONS = 50;
+const MAX_COLLECTION_ROWS_PAGE = 100;
 function jsonError(context: AppContext, status: number, code: string, message: string) {
   return context.json({ error: { code, message } }, status as never);
 }
@@ -1104,6 +1162,526 @@ async function exportWorkspace(context: AppContext, format: "json" | "markdown")
   }
 }
 
+class CollectionRequestError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+function collectionFailure(context: AppContext, error: unknown, fallback: string) {
+  if (error instanceof CollectionRequestError) return jsonError(context, error.status, error.code, error.message);
+  if (error instanceof DocumentValidationError) return jsonError(context, 400, "invalid_request", error.message);
+  if (isConstraintError(error)) return jsonError(context, 409, "conflict", fallback);
+  return jsonError(context, 500, "persistence_error", fallback);
+}
+
+function readBoundedText(value: unknown, name: string, maximum: number, required = true): string | undefined {
+  if (value === undefined && !required) return undefined;
+  if (typeof value !== "string") throw new DocumentValidationError(`${name} must be a string`);
+  const text = value.trim();
+  if (!text || text.length > maximum) throw new DocumentValidationError(`${name} is empty or too long`);
+  return text;
+}
+
+function readCollectionDescription(value: unknown, required = true): string | undefined {
+  if (value === undefined && !required) return undefined;
+  if (typeof value !== "string" || value.length > MAX_COLLECTION_DESCRIPTION_LENGTH) {
+    throw new DocumentValidationError("description must be a string no longer than 1000 characters");
+  }
+  return value.trim();
+}
+
+function readCollectionPropertyType(value: unknown): CollectionPropertyType {
+  if (value === "text" || value === "number" || value === "date" || value === "select" || value === "checkbox" || value === "url") return value;
+  throw new DocumentValidationError("property type is invalid");
+}
+
+function readCollectionViewType(value: unknown): CollectionViewType {
+  if (value === "table" || value === "list" || value === "board") return value;
+  throw new DocumentValidationError("view type is invalid");
+}
+
+function readSelectOptions(value: unknown, required = true): CollectionSelectOption[] | undefined {
+  if (value === undefined && !required) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_COLLECTION_OPTIONS) {
+    throw new DocumentValidationError("select options must be an array with at most 50 entries");
+  }
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  return value.map((entry) => {
+    const option = asRecord(entry);
+    allowedKeys(option, ["id", "name"]);
+    const id = option.id === undefined ? crypto.randomUUID() : readBoundedText(option.id, "option id", 100)!;
+    const name = readBoundedText(option.name, "option name", 80)!;
+    if (ids.has(id) || names.has(name.toLocaleLowerCase())) throw new DocumentValidationError("select option ids and names must be unique");
+    ids.add(id);
+    names.add(name.toLocaleLowerCase());
+    return { id, name };
+  });
+}
+
+function parseCollectionProperty(row: CollectionPropertyRecord): CollectionProperty {
+  return {
+    id: row.id,
+    collectionId: row.collection_id,
+    name: row.name,
+    type: row.type,
+    options: JSON.parse(row.options_json) as CollectionSelectOption[],
+    position: row.position,
+  };
+}
+
+function defaultViewConfig(propertyIds: string[], groupPropertyId: string | null = null): CollectionViewConfig {
+  return { visiblePropertyIds: propertyIds.slice(0, MAX_COLLECTION_PROPERTIES), groupPropertyId, filter: null, sort: null };
+}
+
+function parseCollectionView(row: CollectionViewRecord): CollectionView {
+  return {
+    id: row.id,
+    collectionId: row.collection_id,
+    name: row.name,
+    type: row.type,
+    config: JSON.parse(row.config_json) as CollectionViewConfig,
+    position: row.position,
+  };
+}
+
+function summarizeCollection(row: CollectionRecord): CollectionSummary {
+  return { id: row.id, name: row.name, description: row.description, rowCount: row.row_count, updatedAt: row.updated_at };
+}
+
+async function loadCollectionProperties(db: D1Database, collectionId: string): Promise<CollectionProperty[]> {
+  const result = await db.prepare(
+    "SELECT id, collection_id, name, type, options_json, position FROM collection_properties WHERE collection_id = ?1 ORDER BY position, id LIMIT 50",
+  ).bind(collectionId).all<CollectionPropertyRecord>();
+  return result.results.map(parseCollectionProperty);
+}
+
+async function loadCollectionDetail(db: D1Database, collectionId: string): Promise<CollectionDetail | null> {
+  const row = await db.prepare(
+    "SELECT c.id, c.name, c.description, c.updated_at, (SELECT count(*) FROM collection_rows r JOIN pages p ON p.id = r.page_id WHERE r.collection_id = c.id AND p.is_archived = 0) AS row_count FROM collections c WHERE c.id = ?1",
+  ).bind(collectionId).first<CollectionRecord>();
+  if (!row) return null;
+  const [properties, viewsResult] = await Promise.all([
+    loadCollectionProperties(db, collectionId),
+    db.prepare("SELECT id, collection_id, name, type, config_json, position FROM collection_views WHERE collection_id = ?1 ORDER BY position, id LIMIT 20").bind(collectionId).all<CollectionViewRecord>(),
+  ]);
+  return { ...summarizeCollection(row), properties, views: viewsResult.results.map(parseCollectionView) };
+}
+
+function validateCollectionValue(property: CollectionProperty, value: unknown): CollectionValue {
+  if (value === null) return null;
+  if (property.type === "checkbox") {
+    if (typeof value !== "boolean") throw new DocumentValidationError(`${property.name} must be checked or unchecked`);
+    return value;
+  }
+  if (property.type === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) throw new DocumentValidationError(`${property.name} must be a finite number`);
+    return value;
+  }
+  if (typeof value !== "string") throw new DocumentValidationError(`${property.name} must be a string`);
+  if (property.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new DocumentValidationError(`${property.name} must be a date`);
+  if (property.type === "select" && !property.options.some((option) => option.id === value)) throw new DocumentValidationError(`${property.name} has an invalid option`);
+  if (property.type === "url" && value) {
+    if (value.length > 2_000) throw new DocumentValidationError(`${property.name} URL is too long`);
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("protocol");
+    } catch {
+      throw new DocumentValidationError(`${property.name} must be an HTTP or HTTPS URL`);
+    }
+  }
+  if ((property.type === "text" || property.type === "date" || property.type === "select") && value.length > 2_000) {
+    throw new DocumentValidationError(`${property.name} is too long`);
+  }
+  return value;
+}
+
+function readCollectionValues(value: unknown, properties: CollectionProperty[]): Record<string, CollectionValue> {
+  if (value === undefined) return {};
+  const payload = asRecord(value);
+  const propertyMap = new Map(properties.map((property) => [property.id, property]));
+  const values: Record<string, CollectionValue> = {};
+  for (const [propertyId, propertyValue] of Object.entries(payload)) {
+    const property = propertyMap.get(propertyId);
+    if (!property) throw new DocumentValidationError("a collection value references an unknown property");
+    values[propertyId] = validateCollectionValue(property, propertyValue);
+  }
+  return values;
+}
+
+function readCollectionViewConfig(value: unknown, properties: CollectionProperty[]): CollectionViewConfig {
+  const config = asRecord(value);
+  allowedKeys(config, ["visiblePropertyIds", "groupPropertyId", "filter", "sort"]);
+  const propertyMap = new Map(properties.map((property) => [property.id, property]));
+  if (!Array.isArray(config.visiblePropertyIds) || config.visiblePropertyIds.length > MAX_COLLECTION_PROPERTIES) {
+    throw new DocumentValidationError("visiblePropertyIds must be a bounded array");
+  }
+  const visiblePropertyIds = config.visiblePropertyIds.map((id) => {
+    if (typeof id !== "string" || !propertyMap.has(id)) throw new DocumentValidationError("a visible property does not exist");
+    return id;
+  });
+  if (new Set(visiblePropertyIds).size !== visiblePropertyIds.length) throw new DocumentValidationError("visible properties must be unique");
+
+  let groupPropertyId: string | null = null;
+  if (config.groupPropertyId !== null && config.groupPropertyId !== undefined) {
+    if (typeof config.groupPropertyId !== "string" || propertyMap.get(config.groupPropertyId)?.type !== "select") {
+      throw new DocumentValidationError("board grouping requires a select property");
+    }
+    groupPropertyId = config.groupPropertyId;
+  }
+
+  let filter: CollectionFilter | null = null;
+  if (config.filter !== null && config.filter !== undefined) {
+    const candidate = asRecord(config.filter);
+    allowedKeys(candidate, ["propertyId", "operator", "value"]);
+    if (typeof candidate.propertyId !== "string" || !propertyMap.has(candidate.propertyId)) throw new DocumentValidationError("filter property does not exist");
+    if (candidate.operator !== "equals" && candidate.operator !== "not_equals" && candidate.operator !== "contains" && candidate.operator !== "is_empty" && candidate.operator !== "is_not_empty") {
+      throw new DocumentValidationError("filter operator is invalid");
+    }
+    filter = {
+      propertyId: candidate.propertyId,
+      operator: candidate.operator,
+      ...((candidate.operator === "is_empty" || candidate.operator === "is_not_empty") ? {} : { value: validateCollectionValue(propertyMap.get(candidate.propertyId)!, candidate.value) }),
+    };
+  }
+
+  let sort: CollectionSort | null = null;
+  if (config.sort !== null && config.sort !== undefined) {
+    const candidate = asRecord(config.sort);
+    allowedKeys(candidate, ["propertyId", "direction"]);
+    if (typeof candidate.propertyId !== "string" || (candidate.propertyId !== "title" && candidate.propertyId !== "updatedAt" && !propertyMap.has(candidate.propertyId))) {
+      throw new DocumentValidationError("sort property does not exist");
+    }
+    if (candidate.direction !== "asc" && candidate.direction !== "desc") throw new DocumentValidationError("sort direction is invalid");
+    sort = { propertyId: candidate.propertyId, direction: candidate.direction };
+  }
+  return { visiblePropertyIds, groupPropertyId, filter, sort };
+}
+
+async function listCollections(context: AppContext) {
+  try {
+    const result = await context.env.DB.prepare(
+      "SELECT c.id, c.name, c.description, c.updated_at, (SELECT count(*) FROM collection_rows r JOIN pages p ON p.id = r.page_id WHERE r.collection_id = c.id AND p.is_archived = 0) AS row_count FROM collections c WHERE c.workspace_id = 1 ORDER BY c.updated_at DESC, c.id LIMIT 100",
+    ).all<CollectionRecord>();
+    return context.json({ collections: result.results.map(summarizeCollection) });
+  } catch (error) {
+    return collectionFailure(context, error, "Collections could not be loaded");
+  }
+}
+
+async function createCollection(context: AppContext) {
+  try {
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "description"]);
+    const name = readBoundedText(payload.name, "collection name", MAX_COLLECTION_NAME_LENGTH)!;
+    const description = readCollectionDescription(payload.description ?? "") ?? "";
+    const collectionId = crypto.randomUUID();
+    const propertyId = crypto.randomUUID();
+    const viewId = crypto.randomUUID();
+    const timestamp = nowIso();
+    const options: CollectionSelectOption[] = [
+      { id: "not_started", name: "Not started" },
+      { id: "in_progress", name: "In progress" },
+      { id: "done", name: "Done" },
+    ];
+    await context.env.DB.batch([
+      context.env.DB.prepare("INSERT INTO collections(id, name, description, created_by_user_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)").bind(collectionId, name, description, context.get("user").id, timestamp),
+      context.env.DB.prepare("INSERT INTO collection_properties(id, collection_id, name, type, options_json, position, created_at, updated_at) VALUES (?1, ?2, 'Status', 'select', ?3, 0, ?4, ?4)").bind(propertyId, collectionId, JSON.stringify(options), timestamp),
+      context.env.DB.prepare("INSERT INTO collection_views(id, collection_id, name, type, config_json, position, created_at, updated_at) VALUES (?1, ?2, 'Table', 'table', ?3, 0, ?4, ?4)").bind(viewId, collectionId, JSON.stringify(defaultViewConfig([propertyId])), timestamp),
+    ]);
+    return context.json(await loadCollectionDetail(context.env.DB, collectionId), 201);
+  } catch (error) {
+    return collectionFailure(context, error, "Collection could not be created");
+  }
+}
+
+async function readCollection(context: AppContext) {
+  try {
+    const collection = await loadCollectionDetail(context.env.DB, pathParam(context, "id"));
+    return collection ? context.json(collection) : jsonError(context, 404, "not_found", "Collection not found");
+  } catch (error) {
+    return collectionFailure(context, error, "Collection could not be loaded");
+  }
+}
+
+async function updateCollection(context: AppContext) {
+  try {
+    const id = pathParam(context, "id");
+    if (!(await loadCollectionDetail(context.env.DB, id))) throw new CollectionRequestError(404, "not_found", "Collection not found");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "description"]);
+    const name = readBoundedText(payload.name, "collection name", MAX_COLLECTION_NAME_LENGTH, false);
+    const description = readCollectionDescription(payload.description, false);
+    if (name === undefined && description === undefined) throw new DocumentValidationError("no collection changes were provided");
+    await context.env.DB.prepare("UPDATE collections SET name = COALESCE(?1, name), description = COALESCE(?2, description), updated_at = ?3 WHERE id = ?4")
+      .bind(name ?? null, description ?? null, nowIso(), id).run();
+    return context.json(await loadCollectionDetail(context.env.DB, id));
+  } catch (error) {
+    return collectionFailure(context, error, "Collection could not be updated");
+  }
+}
+
+async function createCollectionProperty(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const current = await loadCollectionDetail(context.env.DB, collectionId);
+    if (!current) throw new CollectionRequestError(404, "not_found", "Collection not found");
+    if (current.properties.length >= MAX_COLLECTION_PROPERTIES) throw new CollectionRequestError(409, "limit_reached", "A collection can have at most 50 properties");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "type", "options", "position"]);
+    const name = readBoundedText(payload.name, "property name", 80)!;
+    const type = readCollectionPropertyType(payload.type);
+    const options = type === "select" ? readSelectOptions(payload.options ?? [])! : [];
+    if (type !== "select" && payload.options !== undefined && readSelectOptions(payload.options)!.length) throw new DocumentValidationError("only select properties can have options");
+    const position = readPosition(payload.position) ?? current.properties.length;
+    const id = crypto.randomUUID();
+    const timestamp = nowIso();
+    await context.env.DB.batch([
+      context.env.DB.prepare("INSERT INTO collection_properties(id, collection_id, name, type, options_json, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)").bind(id, collectionId, name, type, JSON.stringify(options), position, timestamp),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+    ]);
+    return context.json((await loadCollectionProperties(context.env.DB, collectionId)).find((property) => property.id === id), 201);
+  } catch (error) {
+    return collectionFailure(context, error, "Collection property could not be created");
+  }
+}
+
+async function updateCollectionProperty(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const propertyId = pathParam(context, "propertyId");
+    const properties = await loadCollectionProperties(context.env.DB, collectionId);
+    const current = properties.find((property) => property.id === propertyId);
+    if (!current) throw new CollectionRequestError(404, "not_found", "Collection property not found");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "type", "options", "position"]);
+    const name = readBoundedText(payload.name, "property name", 80, false);
+    const type = payload.type === undefined ? current.type : readCollectionPropertyType(payload.type);
+    const options = payload.options === undefined ? current.options : type === "select" ? readSelectOptions(payload.options)! : [];
+    const position = payload.position === undefined ? current.position : readPosition(payload.position)!;
+    if (type !== current.type) {
+      const use = await context.env.DB.prepare("SELECT 1 AS found FROM collection_values WHERE collection_id = ?1 AND property_id = ?2 LIMIT 1").bind(collectionId, propertyId).first();
+      if (use) throw new CollectionRequestError(409, "property_in_use", "Clear existing values before changing the property type");
+    }
+    if (type === "select") {
+      const optionIds = new Set(options.map((option) => option.id));
+      const existing = await context.env.DB.prepare("SELECT value_json FROM collection_values WHERE collection_id = ?1 AND property_id = ?2 LIMIT 500").bind(collectionId, propertyId).all<{ value_json: string }>();
+      if (existing.results.some((row) => { const value = JSON.parse(row.value_json) as unknown; return typeof value === "string" && !optionIds.has(value); })) {
+        throw new CollectionRequestError(409, "option_in_use", "A removed select option is still used by a row");
+      }
+    }
+    const timestamp = nowIso();
+    await context.env.DB.batch([
+      context.env.DB.prepare("UPDATE collection_properties SET name = ?1, type = ?2, options_json = ?3, position = ?4, updated_at = ?5 WHERE collection_id = ?6 AND id = ?7").bind(name ?? current.name, type, JSON.stringify(options), position, timestamp, collectionId, propertyId),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+    ]);
+    return context.json((await loadCollectionProperties(context.env.DB, collectionId)).find((property) => property.id === propertyId));
+  } catch (error) {
+    return collectionFailure(context, error, "Collection property could not be updated");
+  }
+}
+
+async function deleteCollectionProperty(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const propertyId = pathParam(context, "propertyId");
+    const detail = await loadCollectionDetail(context.env.DB, collectionId);
+    if (!detail?.properties.some((property) => property.id === propertyId)) throw new CollectionRequestError(404, "not_found", "Collection property not found");
+    const timestamp = nowIso();
+    const statements = [
+      context.env.DB.prepare("DELETE FROM collection_properties WHERE collection_id = ?1 AND id = ?2").bind(collectionId, propertyId),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+      ...detail.views.map((view) => {
+        const config: CollectionViewConfig = {
+          visiblePropertyIds: view.config.visiblePropertyIds.filter((id) => id !== propertyId),
+          groupPropertyId: view.config.groupPropertyId === propertyId ? null : view.config.groupPropertyId,
+          filter: view.config.filter?.propertyId === propertyId ? null : view.config.filter,
+          sort: view.config.sort?.propertyId === propertyId ? null : view.config.sort,
+        };
+        return context.env.DB.prepare("UPDATE collection_views SET config_json = ?1, updated_at = ?2 WHERE collection_id = ?3 AND id = ?4").bind(JSON.stringify(config), timestamp, collectionId, view.id);
+      }),
+    ];
+    await context.env.DB.batch(statements);
+    return context.json({ deleted: true });
+  } catch (error) {
+    return collectionFailure(context, error, "Collection property could not be deleted");
+  }
+}
+
+async function createCollectionView(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const properties = await loadCollectionProperties(context.env.DB, collectionId);
+    if (!(await loadCollectionDetail(context.env.DB, collectionId))) throw new CollectionRequestError(404, "not_found", "Collection not found");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "type", "config", "position"]);
+    const name = readBoundedText(payload.name, "view name", 80)!;
+    const type = readCollectionViewType(payload.type);
+    const fallback = defaultViewConfig(properties.map((property) => property.id), type === "board" ? properties.find((property) => property.type === "select")?.id ?? null : null);
+    const config = payload.config === undefined ? fallback : readCollectionViewConfig(payload.config, properties);
+    const position = readPosition(payload.position) ?? 0;
+    const id = crypto.randomUUID();
+    const timestamp = nowIso();
+    await context.env.DB.batch([
+      context.env.DB.prepare("INSERT INTO collection_views(id, collection_id, name, type, config_json, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)").bind(id, collectionId, name, type, JSON.stringify(config), position, timestamp),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+    ]);
+    const detail = await loadCollectionDetail(context.env.DB, collectionId);
+    return context.json(detail?.views.find((view) => view.id === id), 201);
+  } catch (error) {
+    return collectionFailure(context, error, "Collection view could not be created");
+  }
+}
+
+async function updateCollectionView(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const viewId = pathParam(context, "viewId");
+    const detail = await loadCollectionDetail(context.env.DB, collectionId);
+    const current = detail?.views.find((view) => view.id === viewId);
+    if (!detail || !current) throw new CollectionRequestError(404, "not_found", "Collection view not found");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["name", "type", "config", "position"]);
+    const name = readBoundedText(payload.name, "view name", 80, false) ?? current.name;
+    const type = payload.type === undefined ? current.type : readCollectionViewType(payload.type);
+    const config = payload.config === undefined ? current.config : readCollectionViewConfig(payload.config, detail.properties);
+    const position = payload.position === undefined ? current.position : readPosition(payload.position)!;
+    const timestamp = nowIso();
+    await context.env.DB.batch([
+      context.env.DB.prepare("UPDATE collection_views SET name = ?1, type = ?2, config_json = ?3, position = ?4, updated_at = ?5 WHERE collection_id = ?6 AND id = ?7").bind(name, type, JSON.stringify(config), position, timestamp, collectionId, viewId),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+    ]);
+    const updated = await loadCollectionDetail(context.env.DB, collectionId);
+    return context.json(updated?.views.find((view) => view.id === viewId));
+  } catch (error) {
+    return collectionFailure(context, error, "Collection view could not be updated");
+  }
+}
+
+async function listCollectionRows(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    if (!(await loadCollectionDetail(context.env.DB, collectionId))) throw new CollectionRequestError(404, "not_found", "Collection not found");
+    const limitValue = Number(context.req.query("limit") ?? 50);
+    const cursorValue = Number(context.req.query("cursor") ?? 0);
+    if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > MAX_COLLECTION_ROWS_PAGE) throw new DocumentValidationError("limit must be between 1 and 100");
+    if (!Number.isInteger(cursorValue) || cursorValue < 0 || cursorValue > 1_000_000) throw new DocumentValidationError("cursor is invalid");
+    const result = await context.env.DB.prepare(
+      "SELECT r.id AS row_id, r.collection_id, r.position AS row_position, r.updated_at AS row_updated_at, p.id, p.parent_id, p.title, p.slug, p.icon, p.position, p.is_archived, p.is_published, p.current_revision, p.created_at, p.updated_at FROM collection_rows r JOIN pages p ON p.id = r.page_id WHERE r.collection_id = ?1 AND p.is_archived = 0 ORDER BY r.position, r.id LIMIT ?2 OFFSET ?3",
+    ).bind(collectionId, limitValue + 1, cursorValue).all<CollectionRowRecord>();
+    const records = result.results.slice(0, limitValue);
+    const values = new Map<string, Record<string, CollectionValue>>();
+    if (records.length) {
+      const placeholders = records.map((_, index) => `?${index + 2}`).join(", ");
+      const valueResult = await context.env.DB.prepare(
+        `SELECT row_id, property_id, value_json FROM collection_values WHERE collection_id = ?1 AND row_id IN (${placeholders})`,
+      ).bind(collectionId, ...records.map((row) => row.row_id)).all<{ row_id: string; property_id: string; value_json: string }>();
+      for (const row of valueResult.results) {
+        const rowValues = values.get(row.row_id) ?? {};
+        rowValues[row.property_id] = JSON.parse(row.value_json) as CollectionValue;
+        values.set(row.row_id, rowValues);
+      }
+    }
+    const rows: CollectionRow[] = records.map((row) => ({
+      id: row.row_id,
+      collectionId,
+      page: summarize(row),
+      position: row.row_position,
+      values: values.get(row.row_id) ?? {},
+      updatedAt: row.row_updated_at,
+    }));
+    const response: CollectionRowsPage = { rows, nextCursor: result.results.length > limitValue ? String(cursorValue + limitValue) : null };
+    return context.json(response);
+  } catch (error) {
+    return collectionFailure(context, error, "Collection rows could not be loaded");
+  }
+}
+
+async function createCollectionRow(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const detail = await loadCollectionDetail(context.env.DB, collectionId);
+    if (!detail) throw new CollectionRequestError(404, "not_found", "Collection not found");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["title", "values", "position"]);
+    const title = readTitle(payload.title ?? "Untitled") ?? "Untitled";
+    const values = readCollectionValues(payload.values, detail.properties);
+    const lastPosition = await context.env.DB.prepare("SELECT COALESCE(MAX(position), -1) AS position FROM collection_rows WHERE collection_id = ?1").bind(collectionId).first<{ position: number }>();
+    const position = readPosition(payload.position) ?? (lastPosition?.position ?? -1) + 1;
+    const pageId = crypto.randomUUID();
+    const rowId = crypto.randomUUID();
+    const timestamp = nowIso();
+    const slug = await uniqueSlug(context.env.DB, slugify(title));
+    const statements = [
+      context.env.DB.prepare("INSERT INTO pages(id, parent_id, title, slug, icon, position, is_archived, is_published, current_revision, created_at, updated_at) VALUES (?1, NULL, ?2, ?3, NULL, ?4, 0, 0, 0, ?5, ?5)").bind(pageId, title, slug, position, timestamp),
+      context.env.DB.prepare("INSERT INTO page_documents(page_id, document_json, plain_text, revision, updated_at) VALUES (?1, ?2, '', 0, ?3)").bind(pageId, JSON.stringify(EMPTY_DOCUMENT), timestamp),
+      context.env.DB.prepare("INSERT INTO collection_rows(id, collection_id, page_id, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)").bind(rowId, collectionId, pageId, position, timestamp),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+      ...Object.entries(values).map(([propertyId, value]) => context.env.DB.prepare("INSERT INTO collection_values(collection_id, row_id, property_id, value_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(collectionId, rowId, propertyId, JSON.stringify(value), timestamp)),
+    ];
+    await context.env.DB.batch(statements);
+    const page = await loadPage(context.env.DB, pageId);
+    if (!page) throw new Error("collection row page was not created");
+    const row: CollectionRow = { id: rowId, collectionId, page: summarize(page), position, values, updatedAt: timestamp };
+    return context.json(row, 201);
+  } catch (error) {
+    return collectionFailure(context, error, "Collection row could not be created");
+  }
+}
+
+async function updateCollectionRow(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const rowId = pathParam(context, "rowId");
+    const detail = await loadCollectionDetail(context.env.DB, collectionId);
+    if (!detail) throw new CollectionRequestError(404, "not_found", "Collection not found");
+    const current = await context.env.DB.prepare("SELECT page_id, position FROM collection_rows WHERE collection_id = ?1 AND id = ?2").bind(collectionId, rowId).first<{ page_id: string; position: number }>();
+    if (!current) throw new CollectionRequestError(404, "not_found", "Collection row not found");
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["title", "values", "position"]);
+    const title = readTitle(payload.title, false);
+    const values = readCollectionValues(payload.values, detail.properties);
+    const position = payload.position === undefined ? current.position : readPosition(payload.position)!;
+    if (title === undefined && payload.values === undefined && payload.position === undefined) throw new DocumentValidationError("no row changes were provided");
+    const timestamp = nowIso();
+    const statements = [
+      context.env.DB.prepare("UPDATE collection_rows SET position = ?1, updated_at = ?2 WHERE collection_id = ?3 AND id = ?4").bind(position, timestamp, collectionId, rowId),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+      ...(title === undefined ? [] : [context.env.DB.prepare("UPDATE pages SET title = ?1, updated_at = ?2 WHERE id = ?3").bind(title, timestamp, current.page_id)]),
+      ...Object.entries(values).map(([propertyId, value]) => context.env.DB.prepare("INSERT INTO collection_values(collection_id, row_id, property_id, value_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(row_id, property_id) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at").bind(collectionId, rowId, propertyId, JSON.stringify(value), timestamp)),
+    ];
+    await context.env.DB.batch(statements);
+    const page = await loadPage(context.env.DB, current.page_id);
+    if (!page) throw new Error("collection row page was not found");
+    const storedValues = await context.env.DB.prepare("SELECT property_id, value_json FROM collection_values WHERE collection_id = ?1 AND row_id = ?2").bind(collectionId, rowId).all<{ property_id: string; value_json: string }>();
+    const responseValues = Object.fromEntries(storedValues.results.map((row) => [row.property_id, JSON.parse(row.value_json) as CollectionValue]));
+    const row: CollectionRow = { id: rowId, collectionId, page: summarize(page), position, values: responseValues, updatedAt: timestamp };
+    return context.json(row);
+  } catch (error) {
+    return collectionFailure(context, error, "Collection row could not be updated");
+  }
+}
+
+async function deleteCollectionRow(context: AppContext) {
+  try {
+    const collectionId = pathParam(context, "id");
+    const rowId = pathParam(context, "rowId");
+    const current = await context.env.DB.prepare("SELECT page_id FROM collection_rows WHERE collection_id = ?1 AND id = ?2").bind(collectionId, rowId).first<{ page_id: string }>();
+    if (!current) throw new CollectionRequestError(404, "not_found", "Collection row not found");
+    const timestamp = nowIso();
+    await context.env.DB.batch([
+      context.env.DB.prepare("DELETE FROM collection_rows WHERE collection_id = ?1 AND id = ?2").bind(collectionId, rowId),
+      context.env.DB.prepare("UPDATE pages SET is_archived = 1, is_published = 0, updated_at = ?1 WHERE id = ?2").bind(timestamp, current.page_id),
+      context.env.DB.prepare("UPDATE publishes SET is_published = 0, updated_at = ?1 WHERE page_id = ?2").bind(timestamp, current.page_id),
+      context.env.DB.prepare("UPDATE collections SET updated_at = ?1 WHERE id = ?2").bind(timestamp, collectionId),
+    ]);
+    return context.json({ deleted: true, pageId: current.page_id });
+  } catch (error) {
+    return collectionFailure(context, error, "Collection row could not be removed");
+  }
+}
+
 app.use("/api/*", sameOriginMutationProtection);
 app.get("/api/health", (context) => context.json({ ok: true, service: "potion" }));
 app.get("/api/session", sessionStatus);
@@ -1114,6 +1692,19 @@ app.post("/api/session/logout", logout);
 app.delete("/api/session", logout);
 app.get("/api/workspace", requireAuth, workspaceState);
 app.put("/api/workspace", requireAuth, requireRole("owner"), updateWorkspace);
+app.get("/api/collections", requireAuth, listCollections);
+app.post("/api/collections", requireAuth, requireRole("owner", "editor"), createCollection);
+app.get("/api/collections/:id", requireAuth, readCollection);
+app.patch("/api/collections/:id", requireAuth, requireRole("owner", "editor"), updateCollection);
+app.post("/api/collections/:id/properties", requireAuth, requireRole("owner", "editor"), createCollectionProperty);
+app.patch("/api/collections/:id/properties/:propertyId", requireAuth, requireRole("owner", "editor"), updateCollectionProperty);
+app.delete("/api/collections/:id/properties/:propertyId", requireAuth, requireRole("owner", "editor"), deleteCollectionProperty);
+app.post("/api/collections/:id/views", requireAuth, requireRole("owner", "editor"), createCollectionView);
+app.patch("/api/collections/:id/views/:viewId", requireAuth, requireRole("owner", "editor"), updateCollectionView);
+app.get("/api/collections/:id/rows", requireAuth, listCollectionRows);
+app.post("/api/collections/:id/rows", requireAuth, requireRole("owner", "editor"), createCollectionRow);
+app.patch("/api/collections/:id/rows/:rowId", requireAuth, requireRole("owner", "editor"), updateCollectionRow);
+app.delete("/api/collections/:id/rows/:rowId", requireAuth, requireRole("owner", "editor"), deleteCollectionRow);
 app.post("/api/invitations/preview", previewInvite);
 app.post("/api/invitations/accept", acceptInvite);
 app.get("/api/workspace/invitations", requireAuth, requireRole("owner"), workspaceInvitations);

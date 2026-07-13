@@ -6,6 +6,7 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Database,
   Download,
   FileText,
   Home,
@@ -24,15 +25,16 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { BlockDocument, CurrentUser, PageDetail, PageSummary, WorkspaceState } from "../shared/contracts";
+import type { BlockDocument, CollectionDetail, CollectionSummary, CurrentUser, PageDetail, PageSummary, WorkspaceState } from "../shared/contracts";
 import { EMPTY_DOCUMENT } from "../shared/contracts";
 import { api, ApiRequestError } from "./api";
+import { CollectionSurface } from "./Collections";
 import { MemberSettings, type InvitationDelivery, type InvitationExpiry, type InvitationRole, type MemberSettingsData } from "./MemberSettings";
 import { clearDraft, isOfflineError, readDraft, saveDraft, type SaveState } from "./state";
 
 const BlockEditor = lazy(() => import("./Editor").then(({ BlockEditor: Editor }) => ({ default: Editor })));
 
-type View = "home" | "page" | "templates" | "trash" | "settings";
+type View = "home" | "page" | "collection" | "templates" | "trash" | "settings";
 
 function memberInvitationDelivery(delivery: string): InvitationDelivery {
   return delivery === "sent" || delivery === "failed" || delivery === "not_configured" ? delivery : "not_requested";
@@ -183,10 +185,10 @@ function SearchDialog({ pages, onClose, onSelect }: { pages: PageSummary[]; onCl
   </div>;
 }
 
-function Sidebar({ workspace, pages, selectedId, favorites, view, collapsed, mobileOpen, canEdit, onView, onSearch, onSelect, onCreate, onCreateChild, onArchive, onToggle, onCloseMobile }: {
-  workspace: WorkspaceState; pages: PageSummary[]; selectedId: string | null; favorites: Set<string>; view: View; collapsed: boolean; mobileOpen: boolean;
+function Sidebar({ workspace, pages, collections, selectedId, selectedCollectionId, favorites, view, collapsed, mobileOpen, canEdit, onView, onSearch, onSelect, onSelectCollection, onCreate, onCreateCollection, onCreateChild, onArchive, onToggle, onCloseMobile }: {
+  workspace: WorkspaceState; pages: PageSummary[]; collections: CollectionSummary[]; selectedId: string | null; selectedCollectionId: string | null; favorites: Set<string>; view: View; collapsed: boolean; mobileOpen: boolean;
   canEdit: boolean;
-  onView: (view: View) => void; onSearch: () => void; onSelect: (id: string) => void; onCreate: () => void; onCreateChild: (id: string) => void; onArchive: (page: PageSummary) => void; onToggle: () => void; onCloseMobile: () => void;
+  onView: (view: View) => void; onSearch: () => void; onSelect: (id: string) => void; onSelectCollection: (id: string) => void; onCreate: () => void; onCreateCollection: () => void; onCreateChild: (id: string) => void; onArchive: (page: PageSummary) => void; onToggle: () => void; onCloseMobile: () => void;
 }) {
   const [privateOpen, setPrivateOpen] = useState(true);
   const favoritePages = pages.filter((page) => favorites.has(page.id));
@@ -207,6 +209,10 @@ function Sidebar({ workspace, pages, selectedId, favorites, view, collapsed, mob
         <section className="sidebar-section">
           <div className="sidebar-section-title"><button type="button" aria-expanded={privateOpen} onClick={() => setPrivateOpen((open) => !open)}><ChevronRight size={11} className={privateOpen ? "is-open" : ""} />Private</button>{canEdit ? <button type="button" title="Add private page" aria-label="Add private page" onClick={onCreate}><Plus size={13} /></button> : null}</div>
           {privateOpen ? <TreeRows pages={pages} parentId={null} depth={0} selectedId={selectedId} favorites={favorites} onSelect={onSelect} onCreateChild={canEdit ? onCreateChild : undefined} onArchive={canEdit ? onArchive : undefined} /> : null}
+        </section>
+        <section className="sidebar-section">
+          <div className="sidebar-section-title"><span>Databases</span>{canEdit ? <button type="button" title="Add database" aria-label="Add database" onClick={onCreateCollection}><Plus size={13} /></button> : null}</div>
+          <ul className="notion-page-list">{collections.map((collection) => <li key={collection.id}><div className={`notion-page-row${selectedCollectionId === collection.id ? " is-active" : ""}`}><span className="tree-chevron is-empty" /><button type="button" className="notion-page-link" onClick={() => onSelectCollection(collection.id)}><span className="notion-page-icon"><Database size={14} /></span><span>{collection.name}</span></button></div></li>)}</ul>
         </section>
       </div>
       <nav className="notion-secondary-nav" aria-label="Workspace tools">
@@ -243,6 +249,8 @@ export function Workspace({ workspace: initialWorkspace, currentUser, onWorkspac
   const pages = useMemo(() => allPages.filter((item) => !item.isArchived), [allPages]);
   const archivedPages = useMemo(() => allPages.filter((item) => item.isArchived), [allPages]);
   const [page, setPage] = useState<PageDetail | null>(null);
+  const [collections, setCollections] = useState<CollectionSummary[]>([]);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [editorState, setEditorState] = useState<{ pageId: string | null; document: BlockDocument }>({ pageId: null, document: EMPTY_DOCUMENT });
   const [title, setTitle] = useState("");
   const [revision, setRevision] = useState(0);
@@ -271,13 +279,15 @@ export function Workspace({ workspace: initialWorkspace, currentUser, onWorkspac
 
   const applyPage = useCallback((detail: PageDetail) => {
     const draft = readDraft(detail.id);
-    setPage(detail); setTitle(detail.title); setEditorState({ pageId: detail.id, document: draft ?? detail.document }); setRevision(detail.revision); setDirty(Boolean(draft)); setSaveState(draft ? "error" : "saved"); setView("page"); setActionMessage(""); setShareOpen(false); setPageMenuOpen(false);
+    setPage(detail); setSelectedCollectionId(null); setTitle(detail.title); setEditorState({ pageId: detail.id, document: draft ?? detail.document }); setRevision(detail.revision); setDirty(Boolean(draft)); setSaveState(draft ? "error" : "saved"); setView("page"); setActionMessage(""); setShareOpen(false); setPageMenuOpen(false);
   }, []);
 
   const loadPages = useCallback(async () => { const next = await api.listPages(true); setAllPages(next); return next; }, []);
+  const loadCollections = useCallback(async () => { const next = await api.listCollections(); setCollections(next); return next; }, []);
   const loadPage = useCallback(async (id: string) => { setLoadingPage(true); try { applyPage(await api.getPage(id)); } catch (error) { setActionMessage(errorMessage(error)); } finally { setLoadingPage(false); } }, [applyPage]);
 
   useEffect(() => { void loadPages().catch((error) => setActionMessage(errorMessage(error))).finally(() => setLoading(false)); }, [loadPages]);
+  useEffect(() => { void loadCollections().catch((error) => setActionMessage(errorMessage(error))); }, [loadCollections]);
   useEffect(() => { const keydown = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setSearchOpen(true); } if (event.key === "Escape") { setSearchOpen(false); setShareOpen(false); setPageMenuOpen(false); } }; window.addEventListener("keydown", keydown); return () => window.removeEventListener("keydown", keydown); }, []);
   useEffect(() => { const pointerDown = (event: PointerEvent) => { const target = event.target as Element | null; if (target?.closest(".notion-popover, [data-popover-trigger]")) return; setShareOpen(false); setPageMenuOpen(false); }; window.addEventListener("pointerdown", pointerDown); return () => window.removeEventListener("pointerdown", pointerDown); }, []);
 
@@ -303,7 +313,9 @@ export function Workspace({ workspace: initialWorkspace, currentUser, onWorkspac
   useEffect(() => { const offline = () => { if (dirtyRef.current) setSaveState("offline"); }; const online = () => { if (dirtyRef.current) void saveNow(); }; window.addEventListener("offline", offline); window.addEventListener("online", online); return () => { window.removeEventListener("offline", offline); window.removeEventListener("online", online); }; }, [saveNow]);
 
   const selectPage = async (id: string) => { if (dirtyRef.current) await saveNow(); await loadPage(id); setMobileSidebarOpen(false); };
+  const selectCollection = async (id: string) => { if (dirtyRef.current) await saveNow(); setPage(null); setSelectedCollectionId(id); setView("collection"); setMobileSidebarOpen(false); setActionMessage(""); };
   const createPage = async (parentId: string | null = null, document?: BlockDocument, nextTitle = "Untitled") => { if (dirtyRef.current) await saveNow(); const created = await api.createPage({ title: nextTitle, parentId, document }); setAllPages((current) => [...current, created]); applyPage(created); setMobileSidebarOpen(false); };
+  const createCollection = async () => { if (dirtyRef.current) await saveNow(); const created = await api.createCollection({ name: "Untitled database" }); setCollections((current) => [...current, created]); setPage(null); setSelectedCollectionId(created.id); setView("collection"); setMobileSidebarOpen(false); };
   const archivePage = async (candidate: PageSummary) => { await api.archivePage(candidate.id); await loadPages(); if (page?.id === candidate.id) { setPage(null); setView("home"); } };
   const restorePage = async (candidate: PageSummary) => { const restored = await api.restorePage(candidate.id); setAllPages((current) => current.map((item) => item.id === restored.id ? restored : item)); };
   const publishPage = async () => { if (!page) return; if (dirtyRef.current && !(await saveNow())) return; const updated = await api.setPublished(page.id, !page.isPublished); if (updated) { setPage(updated); setAllPages((current) => current.map((item) => item.id === updated.id ? updated : item)); } };
@@ -333,13 +345,21 @@ export function Workspace({ workspace: initialWorkspace, currentUser, onWorkspac
     const created = await api.createInvitation({ role: input.role, expiresInHours: hours[input.expiry], email: input.email, sendEmail: input.sendEmail });
     return { id: created.invitation.id, role: created.invitation.role, email: created.invitation.deliveryEmail, status: "pending" as const, expiresAt: new Date(created.invitation.expiresAt * 1_000).toISOString(), acceptedAt: null, delivery: memberInvitationDelivery(created.delivery), url: created.inviteUrl };
   };
+  const updateCollectionSummary = useCallback((detail: CollectionDetail) => {
+    setCollections((current) => {
+      const summary: CollectionSummary = { id: detail.id, name: detail.name, description: detail.description, rowCount: detail.rowCount, updatedAt: detail.updatedAt };
+      return current.some((collection) => collection.id === detail.id) ? current.map((collection) => collection.id === detail.id ? summary : collection) : [...current, summary];
+    });
+  }, []);
+  const updateCollectionPage = useCallback((summary: PageSummary) => setAllPages((current) => current.some((page) => page.id === summary.id) ? current.map((page) => page.id === summary.id ? summary : page) : [...current, summary]), []);
+  const archiveCollectionPage = useCallback((pageId: string) => setAllPages((current) => current.map((page) => page.id === pageId ? { ...page, isArchived: true } : page)), []);
 
   if (loading) return <main className="loading-shell"><LoaderCircle size={18} className="spin" /> Opening workspace</main>;
   return <div className={`notion-app${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
-    <Sidebar workspace={workspace} pages={pages} selectedId={page?.id ?? null} favorites={favorites} view={view} collapsed={sidebarCollapsed} mobileOpen={mobileSidebarOpen} canEdit={canEdit} onView={(next) => { setView(next); setPage(null); setMobileSidebarOpen(false); }} onSearch={() => setSearchOpen(true)} onSelect={(id) => void selectPage(id)} onCreate={() => void createPage(null)} onCreateChild={(id) => void createPage(id)} onArchive={(candidate) => void archivePage(candidate)} onToggle={() => setSidebarCollapsed((value) => !value)} onCloseMobile={() => setMobileSidebarOpen(false)} />
+    <Sidebar workspace={workspace} pages={pages} collections={collections} selectedId={page?.id ?? null} selectedCollectionId={selectedCollectionId} favorites={favorites} view={view} collapsed={sidebarCollapsed} mobileOpen={mobileSidebarOpen} canEdit={canEdit} onView={(next) => { setView(next); setPage(null); setSelectedCollectionId(null); setMobileSidebarOpen(false); }} onSearch={() => setSearchOpen(true)} onSelect={(id) => void selectPage(id)} onSelectCollection={(id) => void selectCollection(id)} onCreate={() => void createPage(null)} onCreateCollection={() => void createCollection()} onCreateChild={(id) => void createPage(id)} onArchive={(candidate) => void archivePage(candidate)} onToggle={() => setSidebarCollapsed((value) => !value)} onCloseMobile={() => setMobileSidebarOpen(false)} />
     <section className="notion-main">
       <header className="notion-topbar">
-        <div className="topbar-left"><button type="button" className="mobile-menu" title="Open sidebar" aria-label="Open sidebar" onClick={() => setMobileSidebarOpen(true)}><Menu size={17} /></button><span>{view === "page" ? page?.title ?? "Untitled" : view === "home" ? "Home" : view === "templates" ? "Templates" : view === "trash" ? "Trash" : "Settings"}</span></div>
+        <div className="topbar-left"><button type="button" className="mobile-menu" title="Open sidebar" aria-label="Open sidebar" onClick={() => setMobileSidebarOpen(true)}><Menu size={17} /></button><span>{view === "page" ? page?.title ?? "Untitled" : view === "collection" ? collections.find((collection) => collection.id === selectedCollectionId)?.name ?? "Database" : view === "home" ? "Home" : view === "templates" ? "Templates" : view === "trash" ? "Trash" : "Settings"}</span></div>
         {view === "page" && page ? <div className="topbar-right"><SaveStatus state={saveState} />{canManageWorkspace ? <button type="button" data-popover-trigger aria-expanded={shareOpen} onClick={() => { setPageMenuOpen(false); setShareOpen((open) => !open); }}>Share</button> : null}<button type="button" title={favorites.has(page.id) ? "Remove from Favorites" : "Add to Favorites"} aria-label={favorites.has(page.id) ? "Remove from Favorites" : "Add to Favorites"} onClick={toggleFavorite}><Star size={16} fill={favorites.has(page.id) ? "currentColor" : "none"} /></button>{canEdit ? <button type="button" data-popover-trigger title="More" aria-label="More" aria-expanded={pageMenuOpen} onClick={() => { setShareOpen(false); setPageMenuOpen((open) => !open); }}><MoreHorizontal size={17} /></button> : null}</div> : null}
         {shareOpen && page && canManageWorkspace ? <div className="notion-popover share-popover"><strong>Share</strong><div className="share-row"><span><strong>Publish to web</strong><small>Anyone with the link can view</small></span><button type="button" role="switch" aria-checked={page.isPublished} className={`notion-toggle${page.isPublished ? " is-on" : ""}`} aria-label="Publish to web" onClick={() => void publishPage()}><span /></button></div>{page.isPublished ? <button type="button" className="popover-action" onClick={() => void copyPublicLink()}><Copy size={14} /> Copy web link</button> : null}</div> : null}
         {pageMenuOpen && page && canEdit ? <div className="notion-popover page-menu"><button type="button" onClick={() => void exportContent("markdown", true)}><Download size={14} /> Export as Markdown</button><button type="button" onClick={() => void exportContent("json", true)}><Download size={14} /> Export as JSON</button><div className="menu-divider" /><button type="button" onClick={() => void archivePage(page)}><Archive size={14} /> Move to Trash</button></div> : null}
@@ -349,6 +369,7 @@ export function Workspace({ workspace: initialWorkspace, currentUser, onWorkspac
       {view === "templates" && canEdit ? <TemplatesView onUse={(template) => void createPage(null, template.document, template.title)} /> : null}
       {view === "trash" ? <TrashView pages={archivedPages} onRestore={canEdit ? (candidate) => void restorePage(candidate) : undefined} /> : null}
       {view === "settings" ? <SettingsView workspace={workspace} canManageWorkspace={canManageWorkspace} memberSettings={<MemberSettings currentMemberId={currentUser.id} initialData={{ members: [{ id: currentUser.id, displayName: currentUser.displayName, username: currentUser.username, email: currentUser.email, role: currentUser.role }], invitations: [], emailConfigured: false }} load={canManageWorkspace ? loadMemberSettings : undefined} createInvitation={canManageWorkspace ? createMemberInvitation : undefined} revokeInvitation={canManageWorkspace ? api.revokeInvitation : undefined} changeMemberRole={canManageWorkspace ? api.changeMemberRole : undefined} removeMember={canManageWorkspace ? api.removeMember : undefined} />} onSave={renameWorkspace} onExport={(format) => void exportContent(format)} onLogout={() => void onLogout()} /> : null}
+      {view === "collection" && selectedCollectionId ? <CollectionSurface collectionId={selectedCollectionId} canEdit={canEdit} onOpenPage={(id) => void selectPage(id)} onPageChange={updateCollectionPage} onPageArchived={archiveCollectionPage} onCollectionChange={updateCollectionSummary} /> : null}
       {view === "page" && page ? <main className="notion-page-view"><article className="notion-page-column"><div className="page-hover-actions">{canEdit && !page.icon ? <button type="button" onClick={() => void chooseIcon()}>Add icon</button> : null}</div>{page.icon ? canEdit ? <button type="button" className="page-icon-large" title="Change icon" aria-label="Change page icon" onClick={() => void chooseIcon()}>{page.icon}</button> : <span className="page-icon-large" aria-hidden="true">{page.icon}</span> : null}<input className="notion-title-input" value={title} readOnly={!canEdit} onChange={(event) => { setTitle(event.target.value); setDirty(true); }} placeholder="Untitled" aria-label="Page title" />{loadingPage ? <div className="editor-loading" /> : <Suspense fallback={<div className="editor-loading" />}><BlockEditor key={page.id} document={editorDocument} readOnly={!canEdit} onChange={(next) => { if (!canEdit || selectedIdRef.current !== page.id) return; setEditorState((current) => current.pageId === page.id ? { pageId: page.id, document: next } : current); setDirty(true); }} /></Suspense>}</article></main> : null}
     </section>
     {searchOpen ? <SearchDialog pages={pages} onClose={() => setSearchOpen(false)} onSelect={(id) => void selectPage(id)} /> : null}

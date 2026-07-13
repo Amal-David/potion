@@ -4,6 +4,7 @@ import { App } from "./App";
 import "./styles.css";
 import "./auth.css";
 import "./collaboration.css";
+import "./collections.css";
 
 const root = document.getElementById("root");
 

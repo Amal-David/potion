@@ -31,6 +31,82 @@ export interface PageDetail extends PageSummary {
   publicUrl: string | null;
 }
 
+export type CollectionPropertyType = "text" | "number" | "date" | "select" | "checkbox" | "url";
+
+export type CollectionViewType = "table" | "list" | "board";
+
+export type CollectionValue = string | number | boolean | null;
+
+export interface CollectionSelectOption {
+  id: string;
+  name: string;
+}
+
+export interface CollectionProperty {
+  id: string;
+  collectionId: string;
+  name: string;
+  type: CollectionPropertyType;
+  options: CollectionSelectOption[];
+  position: number;
+}
+
+export type CollectionFilterOperator = "equals" | "not_equals" | "contains" | "is_empty" | "is_not_empty";
+
+export interface CollectionFilter {
+  propertyId: string;
+  operator: CollectionFilterOperator;
+  value?: CollectionValue;
+}
+
+export interface CollectionSort {
+  propertyId: string | "title" | "updatedAt";
+  direction: "asc" | "desc";
+}
+
+export interface CollectionViewConfig {
+  visiblePropertyIds: string[];
+  groupPropertyId: string | null;
+  filter: CollectionFilter | null;
+  sort: CollectionSort | null;
+}
+
+export interface CollectionView {
+  id: string;
+  collectionId: string;
+  name: string;
+  type: CollectionViewType;
+  config: CollectionViewConfig;
+  position: number;
+}
+
+export interface CollectionSummary {
+  id: string;
+  name: string;
+  description: string;
+  rowCount: number;
+  updatedAt: string;
+}
+
+export interface CollectionDetail extends CollectionSummary {
+  properties: CollectionProperty[];
+  views: CollectionView[];
+}
+
+export interface CollectionRow {
+  id: string;
+  collectionId: string;
+  page: PageSummary;
+  position: number;
+  values: Record<string, CollectionValue>;
+  updatedAt: string;
+}
+
+export interface CollectionRowsPage {
+  rows: CollectionRow[];
+  nextCursor: string | null;
+}
+
 export type WorkspaceRole = "owner" | "editor" | "viewer";
 
 export type UserStatus = "active" | "disabled";

@@ -50,7 +50,7 @@ describe("check-free-tier helpers", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors).toContain(
-      `${key} declares ${label}, which is not allowed in the V1 free-tier lane.`,
+      `${key} declares ${label}, which is not allowed in Potion's free-tier lane.`,
     );
   });
 
@@ -62,7 +62,7 @@ describe("check-free-tier helpers", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors).toContain(
-      "env.production.queues declares Queues, which is not allowed in the V1 free-tier lane.",
+      "env.production.queues declares Queues, which is not allowed in Potion's free-tier lane.",
     );
   });
 

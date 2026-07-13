@@ -61,7 +61,7 @@ describe("Potion Worker collaboration routes", () => {
   beforeAll(async () => {
     miniflare = new Miniflare({ modules: true, script: "export default { fetch() { return new Response('asset') } }", d1Databases: { DB: "potion-test" } });
     const database = await miniflare.getD1Database("DB");
-    for (const migrationPath of ["migrations/0001_potion.sql", "migrations/0002_workspace_settings.sql", "migrations/0003_collaboration.sql"]) {
+    for (const migrationPath of ["migrations/0001_potion.sql", "migrations/0002_workspace_settings.sql", "migrations/0003_collaboration.sql", "migrations/0004_collections.sql"]) {
       const migration = await readFile(migrationPath, "utf8");
       for (const statement of migrationStatements(migration)) await database.prepare(statement).run();
     }
@@ -183,6 +183,88 @@ describe("Potion Worker collaboration routes", () => {
     viewerCookie = sessionCookie(viewerAccepted);
     expect((await request("/api/pages", mutation("POST", { title: "Nope" }, viewerCookie), env)).status).toBe(403);
     expect((await request("/api/search?q=Private", { headers: { Cookie: viewerCookie } }, env)).status).toBe(200);
+  });
+
+  it("supports typed, paginated collection rows and saved views across roles", async () => {
+    expect((await request("/api/collections", undefined, env)).status).toBe(401);
+    const created = await request("/api/collections", mutation("POST", { name: "Product roadmap", description: "Small V2 collection" }, ownerCookie), env);
+    expect(created.status).toBe(201);
+    const collection = await created.json() as {
+      id: string;
+      properties: Array<{ id: string; type: string; options: Array<{ id: string }> }>;
+      views: Array<{ id: string; type: string }>;
+    };
+    const statusProperty = collection.properties[0]!;
+    expect(statusProperty).toMatchObject({ type: "select" });
+    expect(collection.views).toMatchObject([{ type: "table" }]);
+    const renamed = await request(`/api/collections/${collection.id}`, mutation("PATCH", { name: "Product roadmap 2026" }, editorCookie), env);
+    expect(await renamed.json()).toMatchObject({ name: "Product roadmap 2026" });
+
+    const viewerRead = await request(`/api/collections/${collection.id}`, { headers: { Cookie: viewerCookie } }, env);
+    expect(viewerRead.status).toBe(200);
+    expect((await request("/api/collections", mutation("POST", { name: "Viewer collection" }, viewerCookie), env)).status).toBe(403);
+
+    const estimateResponse = await request(`/api/collections/${collection.id}/properties`, mutation("POST", { name: "Estimate", type: "number" }, editorCookie), env);
+    expect(estimateResponse.status).toBe(201);
+    const estimate = await estimateResponse.json() as { id: string };
+    const renamedEstimate = await request(`/api/collections/${collection.id}/properties/${estimate.id}`, mutation("PATCH", { name: "Points" }, ownerCookie), env);
+    expect(await renamedEstimate.json()).toMatchObject({ name: "Points", type: "number" });
+
+    const firstRowResponse = await request(`/api/collections/${collection.id}/rows`, mutation("POST", {
+      title: "Ship collections",
+      values: { [statusProperty.id]: "in_progress", [estimate.id]: 5 },
+    }, ownerCookie), env);
+    expect(firstRowResponse.status).toBe(201);
+    const firstRow = await firstRowResponse.json() as { id: string; page: { id: string }; values: Record<string, unknown> };
+    expect(firstRow.values).toMatchObject({ [statusProperty.id]: "in_progress", [estimate.id]: 5 });
+
+    for (const title of ["Audit views", "Deploy V2"]) {
+      expect((await request(`/api/collections/${collection.id}/rows`, mutation("POST", { title }, editorCookie), env)).status).toBe(201);
+    }
+    const firstPage = await request(`/api/collections/${collection.id}/rows?limit=2`, { headers: { Cookie: viewerCookie } }, env);
+    const firstPageBody = await firstPage.json() as { rows: unknown[]; nextCursor: string | null };
+    expect(firstPageBody.rows).toHaveLength(2);
+    expect(firstPageBody.nextCursor).toBe("2");
+    const secondPage = await request(`/api/collections/${collection.id}/rows?limit=2&cursor=${firstPageBody.nextCursor}`, { headers: { Cookie: viewerCookie } }, env);
+    expect((await secondPage.json() as { rows: unknown[]; nextCursor: string | null })).toMatchObject({ rows: [expect.any(Object)], nextCursor: null });
+
+    const invalidSelect = await request(`/api/collections/${collection.id}/rows/${firstRow.id}`, mutation("PATCH", {
+      values: { [statusProperty.id]: "not-an-option" },
+    }, ownerCookie), env);
+    expect(invalidSelect.status).toBe(400);
+
+    const listView = await request(`/api/collections/${collection.id}/views`, mutation("POST", { name: "List", type: "list" }, ownerCookie), env);
+    expect(listView.status).toBe(201);
+    const listViewBody = await listView.json() as { id: string };
+    const updatedListView = await request(`/api/collections/${collection.id}/views/${listViewBody.id}`, mutation("PATCH", {
+      config: { visiblePropertyIds: [statusProperty.id], groupPropertyId: null, filter: { propertyId: statusProperty.id, operator: "equals", value: "in_progress" }, sort: { propertyId: "title", direction: "asc" } },
+    }, editorCookie), env);
+    expect(await updatedListView.json()).toMatchObject({ config: { filter: { value: "in_progress" }, sort: { propertyId: "title" } } });
+    const boardView = await request(`/api/collections/${collection.id}/views`, mutation("POST", {
+      name: "Board",
+      type: "board",
+      config: { visiblePropertyIds: [statusProperty.id, estimate.id], groupPropertyId: statusProperty.id, filter: null, sort: { propertyId: estimate.id, direction: "desc" } },
+    }, ownerCookie), env);
+    expect(await boardView.json()).toMatchObject({ type: "board", config: { groupPropertyId: statusProperty.id } });
+
+    const secondCollectionResponse = await request("/api/collections", mutation("POST", { name: "Other collection" }, editorCookie), env);
+    const secondCollection = await secondCollectionResponse.json() as { id: string; properties: Array<{ id: string }> };
+    const crossProperty = await request(`/api/collections/${collection.id}/rows/${firstRow.id}`, mutation("PATCH", {
+      values: { [secondCollection.properties[0]!.id]: "done" },
+    }, ownerCookie), env);
+    expect(crossProperty.status).toBe(400);
+    expect((await request(`/api/collections/${secondCollection.id}/rows/${firstRow.id}`, mutation("PATCH", { title: "Wrong collection" }, ownerCookie), env)).status).toBe(404);
+
+    const removed = await request(`/api/collections/${collection.id}/rows/${firstRow.id}`, mutation("DELETE", undefined, ownerCookie), env);
+    expect(removed.status).toBe(200);
+    expect(await env.DB.prepare("SELECT is_archived FROM pages WHERE id = ?1").bind(firstRow.page.id).first()).toEqual({ is_archived: 1 });
+
+    const deletedProperty = await request(`/api/collections/${collection.id}/properties/${estimate.id}`, mutation("DELETE", undefined, ownerCookie), env);
+    expect(deletedProperty.status).toBe(200);
+    const afterDelete = await request(`/api/collections/${collection.id}`, { headers: { Cookie: ownerCookie } }, env);
+    const afterDeleteBody = await afterDelete.json() as { properties: Array<{ id: string }>; views: Array<{ config: unknown }> };
+    expect(afterDeleteBody.properties.map((property) => property.id)).not.toContain(estimate.id);
+    expect(JSON.stringify(afterDeleteBody.views)).not.toContain(estimate.id);
   });
 
   it("supports invitation revocation and expiry without exposing stored hashes", async () => {

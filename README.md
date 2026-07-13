@@ -15,10 +15,11 @@ Potion keeps a deliberately small deployment footprint:
 - nested pages with titles, slugs, icons, and ordering
 - Home, Search, Templates, Settings, and Trash views
 - contextual block editing, slash commands, and local draft recovery
+- lightweight databases with typed properties and table, list, and board views
 - archive and publish states, including public page routes
 - a React client served by a Cloudflare Worker with D1 persistence
 
-File uploads, R2, realtime collaboration, billing, and multi-workspace tenancy are outside this scope. Potion is locally verifiable; this repository does not claim a live deployment. See [docs/COLLABORATION.md](docs/COLLABORATION.md) for account, role, invitation, and optional-email behavior.
+File uploads, R2, realtime collaboration, billing, and multi-workspace tenancy are outside this scope. The current Free deployment is [potion.amaldavid77773524.workers.dev](https://potion.amaldavid77773524.workers.dev). See [docs/COLLABORATION.md](docs/COLLABORATION.md) for account, role, invitation, and optional-email behavior.
 
 ## Stack
 
@@ -57,7 +58,7 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 | `pnpm typecheck` | Run TypeScript project checks |
 | `pnpm test` | Run the Vitest suite once |
 | `pnpm check` | Run the free-tier guard, typecheck, tests, and production build |
-| `pnpm free-tier:check` | Reject Cloudflare bindings outside the V1 free-tier contract |
+| `pnpm free-tier:check` | Reject Cloudflare bindings outside Potion's free-tier contract |
 | `pnpm password:hash` | Interactively generate a PBKDF2 password hash for bootstrap or account setup |
 | `pnpm db:migrate:local` | Apply D1 migrations to the local database |
 | `pnpm db:migrate:remote` | Apply D1 migrations to the configured remote database |
@@ -65,4 +66,4 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 
 ## Cost boundary
 
-**Free means zero required spend while usage stays within Cloudflare's free quotas. It does not mean unlimited service.** V1 does not require R2, disposable account rotation, or quota sharding. See [docs/FREE-TIER.md](docs/FREE-TIER.md) for the limits and the guardrails they imply.
+**Free means zero required spend while usage stays within Cloudflare's free quotas. It does not mean unlimited service.** Potion does not require R2, disposable account rotation, or quota sharding. See [docs/FREE-TIER.md](docs/FREE-TIER.md) for the limits and the guardrails they imply.
