@@ -16,7 +16,7 @@
     {
       "binding": "DB",
       "database_name": "potion",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "b3033f37-821f-4bc0-a945-9233679629d4",
       "migrations_dir": "migrations"
     }
   ]

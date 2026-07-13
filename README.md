@@ -61,7 +61,7 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 | `pnpm password:hash` | Interactively generate a PBKDF2 password hash for bootstrap or account setup |
 | `pnpm db:migrate:local` | Apply D1 migrations to the local database |
 | `pnpm db:migrate:remote` | Apply D1 migrations to the configured remote database |
-| `pnpm deploy` | Deploy the Worker and Static Assets with Wrangler |
+| `pnpm run deploy` | Deploy the Worker and Static Assets with Wrangler |
 
 ## Cost boundary
 

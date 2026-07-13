@@ -119,7 +119,7 @@ Run the checks and build the client before deploying. The existing Wrangler conf
 
 ```bash
 pnpm check
-pnpm deploy
+pnpm run deploy
 ```
 
 On the first deployment, Wrangler may prompt you to choose or create the account's `workers.dev` subdomain. Accept that prompt to deploy to:
