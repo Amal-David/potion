@@ -15,25 +15,57 @@ import {
 import {
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
-  createSessionToken,
-  hashSessionToken,
   readCookie,
   serializeSessionCookie,
-  signSessionToken,
-  verifyConfiguredPassword,
-  verifySignedSession,
+  hashAccountPassword,
+  validateAccountPassword,
 } from "./security";
+import {
+  activeUserMembership,
+  authenticateAccount,
+  bootstrapOwnerAccount,
+  checkAuthThrottle,
+  clearAuthFailures,
+  createUserSession,
+  deleteUserSession,
+  hashAuthThrottleKey,
+  loadUserSession,
+  ownerExists,
+  recordAuthFailure,
+  verifyLegacyBootstrapPassword,
+  type AuthenticatedUser,
+} from "./auth";
+import {
+  CollaborationError,
+  acceptInvitation,
+  changeMemberRole,
+  createInvitation,
+  listInvitations,
+  listMembers,
+  previewInvitation,
+  removeMember,
+  revokeInvitation,
+  type CollaborationDatabase,
+  type InvitationRole,
+} from "./collaboration";
+import { deliverInvitationEmail, isInvitationEmailConfigured } from "./invitation-email";
 
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  BOOTSTRAP_PASSWORD_HASH?: string;
   OWNER_PASSWORD_HASH?: string;
   OWNER_PASSWORD?: string;
   SESSION_SECRET: string;
+  EMAIL_PROVIDER?: string;
+  EMAIL_API_URL?: string;
+  EMAIL_API_KEY?: string;
+  EMAIL_FROM?: string;
 }
 
 interface Variables {
   sessionToken: string;
+  user: AuthenticatedUser;
 }
 
 interface AppEnv {
@@ -65,11 +97,6 @@ interface DocumentRow {
   updated_at: string;
 }
 
-interface SessionRow {
-  token_hash: string;
-  expires_at: number;
-}
-
 interface PublishRow {
   page_id: string;
   public_slug: string;
@@ -95,11 +122,6 @@ const MAX_QUERY_LENGTH = 120;
 const MAX_ICON_LENGTH = 64;
 const MAX_SEARCH_RESULTS = 50;
 const MAX_REVISIONS = 50;
-const LOGIN_WINDOW_MS = 15 * 60 * 1_000;
-const LOGIN_MAX_FAILURES = 8;
-
-const loginFailures = new Map<string, { count: number; resetAt: number }>();
-
 function jsonError(context: AppContext, status: number, code: string, message: string) {
   return context.json({ error: { code, message } }, status as never);
 }
@@ -324,112 +346,154 @@ function clientKey(context: AppContext): string {
   return context.req.header("CF-Connecting-IP") ?? context.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
 }
 
-function loginAllowed(key: string): boolean {
-  const now = Date.now();
-  const current = loginFailures.get(key);
-  if (!current || current.resetAt <= now) {
-    loginFailures.delete(key);
-    return true;
+function readUsername(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9_-]{3,64}$/.test(value)) {
+    throw new DocumentValidationError("username must be 3-64 letters, numbers, underscores, or hyphens");
   }
-  return current.count < LOGIN_MAX_FAILURES;
+  return value;
 }
 
-function recordLoginFailure(key: string): void {
-  const now = Date.now();
-  const current = loginFailures.get(key);
-  if (!current || current.resetAt <= now) {
-    loginFailures.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
-  } else {
-    current.count += 1;
-  }
+function readDisplayName(value: unknown, username: string): string {
+  if (value === undefined) return username;
+  if (typeof value !== "string") throw new DocumentValidationError("displayName must be a string");
+  const displayName = value.trim();
+  if (!displayName || displayName.length > 120) throw new DocumentValidationError("displayName is empty or too long");
+  return displayName;
 }
 
-function clearLoginFailures(key: string): void {
-  loginFailures.delete(key);
+function readEmail(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || value.trim().length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
+    throw new DocumentValidationError("email is invalid");
+  }
+  return value.trim().toLowerCase();
 }
 
-async function sessionTokenFromRequest(env: Env, context: AppContext): Promise<string | null> {
-  const cookie = readCookie(context.req.header("Cookie"));
-  if (!cookie) {
-    return null;
-  }
-  const token = await verifySignedSession(cookie, env.SESSION_SECRET);
-  if (!token) {
-    return null;
-  }
-  const tokenHash = await hashSessionToken(token);
-  const session = await env.DB.prepare("SELECT token_hash, expires_at FROM sessions WHERE token_hash = ?1").bind(tokenHash).first<SessionRow>();
-  if (!session || session.expires_at <= Math.floor(Date.now() / 1_000)) {
-    if (session) {
-      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?1").bind(tokenHash).run();
-    }
-    return null;
-  }
-  return token;
+function readPassword(value: unknown): string {
+  if (typeof value !== "string") throw new DocumentValidationError("password must be a string");
+  const validation = validateAccountPassword(value);
+  if (!validation.valid) throw new DocumentValidationError(validation.message ?? "password is invalid");
+  return value;
+}
+
+async function userSessionFromRequest(env: Env, context: AppContext) {
+  return loadUserSession(env.DB, readCookie(context.req.header("Cookie")), env.SESSION_SECRET);
 }
 
 const requireAuth: MiddlewareHandler = async (context, next) => {
   try {
-    const token = await sessionTokenFromRequest(context.env, context);
-    if (!token) {
+    const session = await userSessionFromRequest(context.env, context);
+    if (!session) {
       return jsonError(context, 401, "unauthenticated", "Authentication is required");
     }
-    context.set("sessionToken", token);
+    context.set("sessionToken", session.token);
+    context.set("user", session);
     await next();
   } catch {
     return jsonError(context, 500, "session_unavailable", "Session verification is unavailable");
   }
 };
 
+function requireRole(...roles: AuthenticatedUser["role"][]): MiddlewareHandler<AppEnv> {
+  return async (context, next) => {
+    if (!roles.includes(context.get("user").role)) {
+      return jsonError(context, 403, "forbidden", "You do not have permission for this action");
+    }
+    await next();
+  };
+}
+
 async function sessionStatus(context: AppContext) {
   try {
-    return context.json({ authenticated: Boolean(await sessionTokenFromRequest(context.env, context)) } satisfies SessionState);
+    const session = await userSessionFromRequest(context.env, context);
+    const bootstrapRequired = !(await ownerExists(context.env.DB));
+    return context.json({
+      authenticated: Boolean(session),
+      bootstrapRequired,
+      user: session ? { id: session.id, username: session.username, displayName: session.displayName, email: session.email, role: session.role, status: "active" } : null,
+    } satisfies SessionState);
   } catch {
-    return context.json({ authenticated: false } satisfies SessionState);
+    return context.json({ authenticated: false, bootstrapRequired: false, user: null } satisfies SessionState);
   }
 }
 
-async function login(context: AppContext) {
-  const key = clientKey(context);
-  if (!loginAllowed(key)) {
-    return jsonError(context, 429, "too_many_attempts", "Too many login attempts");
-  }
+function sessionResponse(context: AppContext, session: { signedToken: string }) {
+  context.header("Set-Cookie", serializeSessionCookie(session.signedToken, context.req.url, SESSION_TTL_SECONDS));
+}
+
+async function bootstrap(context: AppContext) {
   try {
     const payload = asRecord(await readJsonBody(context));
-    const passwordValue = payload.password ?? payload.passphrase;
-    if (typeof passwordValue !== "string" || passwordValue.length === 0 || passwordValue.length > 512) {
-      recordLoginFailure(key);
-      return jsonError(context, 401, "invalid_credentials", "Invalid credentials");
+    allowedKeys(payload, ["bootstrapPassword", "passphrase", "username", "displayName", "email", "password"]);
+    if (await ownerExists(context.env.DB)) return jsonError(context, 409, "bootstrap_complete", "An owner account already exists");
+    const throttleKey = await hashAuthThrottleKey(`${clientKey(context)}:bootstrap`);
+    const throttle = await checkAuthThrottle(context.env.DB, throttleKey);
+    if (!throttle.allowed) return jsonError(context, 429, "too_many_attempts", "Too many bootstrap attempts");
+    const bootstrapPassword = payload.bootstrapPassword ?? payload.passphrase;
+    if (typeof bootstrapPassword !== "string" || !(await verifyLegacyBootstrapPassword(context.env, context.req.raw, bootstrapPassword))) {
+      await recordAuthFailure(context.env.DB, throttleKey);
+      return jsonError(context, 401, "invalid_credentials", "Invalid bootstrap credentials");
     }
-    const valid = await verifyConfiguredPassword(context.env, context.req.raw, passwordValue);
-    if (!valid) {
-      recordLoginFailure(key);
-      return jsonError(context, 401, "invalid_credentials", "Invalid credentials");
-    }
-    const token = await createSessionToken();
-    const tokenHash = await hashSessionToken(token);
-    const now = Math.floor(Date.now() / 1_000);
-    await context.env.DB.prepare("INSERT INTO sessions(token_hash, expires_at, created_at, last_seen_at) VALUES (?1, ?2, ?3, ?3)").bind(tokenHash, now + SESSION_TTL_SECONDS, now).run();
-    const signed = await signSessionToken(token, context.env.SESSION_SECRET);
-    context.header("Set-Cookie", serializeSessionCookie(signed, context.req.url, SESSION_TTL_SECONDS));
-    clearLoginFailures(key);
-    return context.json({ authenticated: true } satisfies SessionState);
+    const username = readUsername(payload.username);
+    const displayName = readDisplayName(payload.displayName, username);
+    const email = readEmail(payload.email);
+    const passwordHash = await hashAccountPassword(readPassword(payload.password));
+    await ensureWorkspaceSettings(context.env.DB);
+    const userId = crypto.randomUUID();
+    const session = await bootstrapOwnerAccount(context.env.DB, {
+      userId, membershipId: crypto.randomUUID(), username, displayName, email, passwordHash, sessionSecret: context.env.SESSION_SECRET,
+    });
+    await clearAuthFailures(context.env.DB, throttleKey);
+    sessionResponse(context, session);
+    return context.json({ authenticated: true, bootstrapRequired: false, user: { id: userId, username, displayName, email: email ?? null, role: "owner", status: "active" } } satisfies SessionState);
   } catch (error) {
     if (error instanceof DocumentValidationError) {
       return jsonError(context, 400, "invalid_request", error.message);
     }
+    if (isConstraintError(error)) return jsonError(context, 409, "bootstrap_complete", "An owner account already exists");
     return jsonError(context, 500, "auth_not_configured", "Authentication is not configured");
+  }
+}
+
+async function login(context: AppContext) {
+  try {
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["identifier", "username", "email", "password", "passphrase"]);
+    const identifier = payload.identifier ?? payload.username ?? payload.email;
+    const password = payload.password ?? payload.passphrase;
+    if (typeof identifier !== "string" || typeof password !== "string" || password.length === 0 || password.length > 512) {
+      return jsonError(context, 401, "invalid_credentials", "Invalid credentials");
+    }
+    if (!(await ownerExists(context.env.DB))) {
+      return jsonError(context, 409, "bootstrap_required", "Create the owner account before signing in");
+    }
+    const throttleKey = await hashAuthThrottleKey(`${clientKey(context)}:${identifier.trim().toLowerCase()}`);
+    const throttle = await checkAuthThrottle(context.env.DB, throttleKey);
+    if (!throttle.allowed) return jsonError(context, 429, "too_many_attempts", "Too many login attempts");
+    const account = await authenticateAccount(context.env.DB, identifier, password);
+    if (!account) {
+      await recordAuthFailure(context.env.DB, throttleKey);
+      return jsonError(context, 401, "invalid_credentials", "Invalid credentials");
+    }
+    const membership = await activeUserMembership(context.env.DB, account.id);
+    if (!membership) {
+      await recordAuthFailure(context.env.DB, throttleKey);
+      return jsonError(context, 401, "invalid_credentials", "Invalid credentials");
+    }
+    const session = await createUserSession(context.env.DB, account.id, context.env.SESSION_SECRET);
+    sessionResponse(context, session);
+    await clearAuthFailures(context.env.DB, throttleKey);
+    return context.json({ authenticated: true, bootstrapRequired: false, user: { id: membership.id, username: membership.username, displayName: membership.displayName, email: membership.email, role: membership.role, status: "active" } } satisfies SessionState);
+  } catch (error) {
+    if (error instanceof DocumentValidationError) return jsonError(context, 400, "invalid_request", error.message);
+    return jsonError(context, 500, "auth_unavailable", "Authentication is unavailable");
   }
 }
 
 async function logout(context: AppContext) {
   try {
-    const cookie = readCookie(context.req.header("Cookie"));
-    const token = cookie ? await verifySignedSession(cookie, context.env.SESSION_SECRET) : null;
-    if (token) {
-      const tokenHash = await hashSessionToken(token);
-      await context.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?1").bind(tokenHash).run();
-    }
+    const session = await userSessionFromRequest(context.env, context);
+    if (session) await deleteUserSession(context.env.DB, session.token);
   } catch {
     // Clearing the browser cookie still makes logout effective for this client.
   }
@@ -450,6 +514,13 @@ async function workspaceState(context: AppContext) {
   } catch {
     return jsonError(context, 500, "persistence_error", "Workspace settings could not be loaded");
   }
+}
+
+async function ensureWorkspaceSettings(db: D1Database): Promise<void> {
+  const timestamp = nowIso();
+  await db.prepare(
+    "INSERT INTO workspace_settings(id, name, use_case, initialized, created_at, updated_at) VALUES (1, 'Potion', 'personal', 0, ?1, ?1) ON CONFLICT(id) DO NOTHING",
+  ).bind(timestamp).run();
 }
 
 async function updateWorkspace(context: AppContext) {
@@ -477,6 +548,171 @@ async function updateWorkspace(context: AppContext) {
       return jsonError(context, 400, "invalid_request", error.message);
     }
     return jsonError(context, 500, "persistence_error", "Workspace settings could not be saved");
+  }
+}
+
+function collaborationError(context: AppContext, error: unknown) {
+  if (!(error instanceof CollaborationError)) return null;
+  if (error.code === "forbidden") return jsonError(context, 403, "forbidden", "You do not have permission for this action");
+  if (error.code === "owner_protected") return jsonError(context, 409, "owner_protected", "The owner membership cannot be changed or removed");
+  if (error.code === "not_found") return jsonError(context, 404, "not_found", "The requested collaboration resource was not found");
+  return jsonError(context, 400, "invalid_request", "The collaboration request is invalid");
+}
+
+function collaborationDb(context: AppContext): CollaborationDatabase {
+  return context.env.DB as unknown as CollaborationDatabase;
+}
+
+function invitationPayload(invitation: Awaited<ReturnType<typeof createInvitation>> | Awaited<ReturnType<typeof previewInvitation>>) {
+  if (!invitation) return null;
+  return {
+    id: invitation.id,
+    role: invitation.role,
+    email: invitation.email,
+    expiresAt: invitation.expiresAt,
+    createdAt: invitation.createdAt,
+    acceptedAt: invitation.acceptedAt,
+    revokedAt: invitation.revokedAt,
+    state: invitation.state,
+  };
+}
+
+async function previewInvite(context: AppContext) {
+  try {
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["token"]);
+    if (typeof payload.token !== "string" || !payload.token) throw new DocumentValidationError("token is required");
+    const invitation = await previewInvitation(collaborationDb(context), payload.token);
+    if (!invitation || invitation.state !== "valid") return context.json({ valid: false, state: invitation?.state ?? "expired" });
+    const workspace = await context.env.DB.prepare("SELECT name FROM workspace_settings WHERE id = 1").first<{ name: string }>();
+    return context.json({ valid: true, workspaceName: workspace?.name ?? "Potion", role: invitation.role, expiresAt: invitation.expiresAt });
+  } catch (error) {
+    if (error instanceof DocumentValidationError) return jsonError(context, 400, "invalid_request", error.message);
+    return jsonError(context, 500, "invitation_unavailable", "Invitation preview is unavailable");
+  }
+}
+
+async function acceptInvite(context: AppContext) {
+  try {
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["token", "username", "displayName", "email", "password"]);
+    if (typeof payload.token !== "string" || !payload.token) throw new DocumentValidationError("token is required");
+    const username = readUsername(payload.username);
+    const displayName = readDisplayName(payload.displayName, username);
+    const email = readEmail(payload.email);
+    const preview = await previewInvitation(collaborationDb(context), payload.token);
+    if (!preview || preview.state !== "valid") {
+      return jsonError(context, 410, preview?.state ?? "expired", "This invitation cannot be accepted");
+    }
+    const userId = crypto.randomUUID();
+    const result = await acceptInvitation(collaborationDb(context), {
+      token: payload.token,
+      userId,
+      membershipId: crypto.randomUUID(),
+      username,
+      displayName,
+      email,
+      passwordHash: await hashAccountPassword(readPassword(payload.password)),
+    });
+    if (result.outcome !== "accepted") {
+      const status = result.outcome === "username_taken" || result.outcome === "email_taken" ? 409 : 410;
+      return jsonError(context, status, result.outcome, "This invitation cannot be accepted");
+    }
+    const membership = await context.env.DB.prepare(
+      "SELECT user_id, role, created_at FROM workspace_memberships WHERE user_id = ?1",
+    ).bind(userId).first<{ user_id: string; role: AuthenticatedUser["role"]; created_at: string }>();
+    const account = await context.env.DB.prepare("SELECT id, username, display_name, email FROM users WHERE id = ?1").bind(userId).first<{ id: string; username: string; display_name: string; email: string | null }>();
+    if (!account) throw new Error("accepted invitation account is missing");
+    const session = await createUserSession(context.env.DB, account.id, context.env.SESSION_SECRET);
+    sessionResponse(context, session);
+    const current = await activeUserMembership(context.env.DB, account.id);
+    return context.json({
+      session: { authenticated: true, bootstrapRequired: false, user: current ? { ...current, status: "active" } : null },
+      membership: { id: account.id, userId: account.id, username: account.username, displayName: account.display_name, email: account.email, role: current?.role, createdAt: membership?.created_at ?? "" },
+    }, 201);
+  } catch (error) {
+    if (error instanceof DocumentValidationError || error instanceof CollaborationError) return jsonError(context, 400, "invalid_request", error.message);
+    if (isConstraintError(error)) return jsonError(context, 409, "conflict", "Invitation acceptance conflicted with an existing account");
+    return jsonError(context, 500, "invitation_unavailable", "Invitation acceptance is unavailable");
+  }
+}
+
+async function workspaceInvitations(context: AppContext) {
+  try {
+    const actorId = context.get("user").id;
+    if (context.req.method === "GET") {
+      const invitations = await listInvitations(collaborationDb(context), actorId);
+      const delivery = await context.env.DB.prepare("SELECT id, delivery_status, delivery_error FROM workspace_invitations WHERE workspace_id = 1").all<{ id: string; delivery_status: string; delivery_error: string | null }>();
+      const byId = new Map(delivery.results.map((row) => [row.id, row]));
+      return context.json({
+        invitations: invitations.map((invitation) => ({ ...invitationPayload(invitation), delivery: byId.get(invitation.id)?.delivery_status ?? "not_requested", deliveryError: byId.get(invitation.id)?.delivery_error ?? null })),
+        emailConfigured: isInvitationEmailConfigured(context.env),
+      });
+    }
+    const payload = asRecord(await readJsonBody(context));
+    allowedKeys(payload, ["role", "expiresInHours", "expiry", "email", "sendEmail"]);
+    if (payload.role !== "editor" && payload.role !== "viewer") throw new DocumentValidationError("role must be editor or viewer");
+    if (payload.expiresInHours !== undefined && payload.expiry !== undefined) throw new DocumentValidationError("provide expiry or expiresInHours, not both");
+    let expiresInSeconds: number | undefined;
+    if (payload.expiresInHours !== undefined) {
+      if (typeof payload.expiresInHours !== "number" || !Number.isFinite(payload.expiresInHours)) throw new DocumentValidationError("expiresInHours is invalid");
+      expiresInSeconds = Math.round(payload.expiresInHours * 60 * 60);
+    } else if (payload.expiry !== undefined) {
+      const expiry = typeof payload.expiry === "number" ? payload.expiry * 1_000 : typeof payload.expiry === "string" ? Date.parse(payload.expiry) : Number.NaN;
+      if (!Number.isFinite(expiry)) throw new DocumentValidationError("expiry is invalid");
+      expiresInSeconds = Math.floor(expiry / 1_000) - Math.floor(Date.now() / 1_000);
+    }
+    const email = readEmail(payload.email);
+    if (payload.sendEmail !== undefined && typeof payload.sendEmail !== "boolean") throw new DocumentValidationError("sendEmail must be a boolean");
+    const invitation = await createInvitation(collaborationDb(context), actorId, { role: payload.role as InvitationRole, email, expiresInSeconds });
+    const inviteUrl = `${new URL("/invite", context.req.url).toString()}#${invitation.token}`;
+    const workspace = await context.env.DB.prepare("SELECT name FROM workspace_settings WHERE id = 1").first<{ name: string }>();
+    const delivery = payload.sendEmail === true ? await deliverInvitationEmail(context.env, { to: email, inviteUrl, workspaceName: workspace?.name ?? "Potion", role: invitation.role, expiresAt: invitation.expiresAt }) : "not_requested";
+    if (delivery !== "not_requested") {
+      await context.env.DB.prepare("UPDATE workspace_invitations SET delivery_status = ?1, delivery_error = ?2, delivery_sent_at = ?3, updated_at = ?4 WHERE id = ?5")
+        .bind(delivery, delivery === "failed" ? "delivery_failed" : null, delivery === "sent" ? Math.floor(Date.now() / 1_000) : null, nowIso(), invitation.id).run();
+    }
+    return context.json({ invitation: invitationPayload(invitation), inviteUrl, delivery }, 201);
+  } catch (error) {
+    const handled = collaborationError(context, error);
+    if (handled) return handled;
+    if (error instanceof DocumentValidationError) return jsonError(context, 400, "invalid_request", error.message);
+    return jsonError(context, 500, "invitation_unavailable", "Invitation could not be created");
+  }
+}
+
+async function revokeWorkspaceInvitation(context: AppContext) {
+  try {
+    return context.json({ invitation: invitationPayload(await revokeInvitation(collaborationDb(context), context.get("user").id, pathParam(context, "id"))) });
+  } catch (error) {
+    return collaborationError(context, error) ?? jsonError(context, 500, "invitation_unavailable", "Invitation could not be revoked");
+  }
+}
+
+async function workspaceMembers(context: AppContext) {
+  try {
+    const actorId = context.get("user").id;
+    if (context.req.method === "GET") {
+      const members = await listMembers(collaborationDb(context), actorId);
+      const profiles = await context.env.DB.prepare("SELECT id, display_name FROM users").all<{ id: string; display_name: string }>();
+      const displayNames = new Map(profiles.results.map((profile) => [profile.id, profile.display_name]));
+      return context.json({ members: members.map((member) => ({ id: member.user_id, userId: member.user_id, username: member.username, displayName: displayNames.get(member.user_id) ?? member.username, email: member.email, role: member.role, createdAt: member.created_at })) });
+    }
+    const targetUserId = pathParam(context, "userId");
+    if (context.req.method === "PATCH") {
+      const payload = asRecord(await readJsonBody(context));
+      allowedKeys(payload, ["role"]);
+      if (payload.role !== "editor" && payload.role !== "viewer") throw new DocumentValidationError("role must be editor or viewer");
+      await changeMemberRole(collaborationDb(context), actorId, targetUserId, payload.role);
+      return context.json({ ok: true });
+    }
+    await removeMember(collaborationDb(context), actorId, targetUserId);
+    return context.json({ ok: true });
+  } catch (error) {
+    const handled = collaborationError(context, error);
+    if (handled) return handled;
+    if (error instanceof DocumentValidationError) return jsonError(context, 400, "invalid_request", error.message);
+    return jsonError(context, 500, "membership_unavailable", "Membership could not be updated");
   }
 }
 
@@ -584,13 +820,14 @@ interface PageChanges {
   position?: number;
   isArchived?: boolean;
   document?: BlockDocument;
+  expectedRevision?: number;
 }
 
 function parsePageChanges(payload: Record<string, unknown>, documentOnly = false): PageChanges {
   if (documentOnly && payload.type === "doc") {
     return { document: readDocument(payload) };
   }
-  allowedKeys(payload, documentOnly ? ["document"] : ["title", "slug", "parentId", "icon", "position", "isArchived", "document", "content"]);
+  allowedKeys(payload, documentOnly ? ["document", "expectedRevision"] : ["title", "slug", "parentId", "icon", "position", "isArchived", "document", "content", "expectedRevision"]);
   const changes: PageChanges = {};
   if (payload.title !== undefined) changes.title = readTitle(payload.title, true)!;
   if (payload.slug !== undefined) changes.slug = readSlug(payload.slug, true)!;
@@ -603,6 +840,10 @@ function parsePageChanges(payload: Record<string, unknown>, documentOnly = false
   }
   const documentValue = payload.document ?? payload.content;
   if (documentValue !== undefined) changes.document = readDocument(documentValue);
+  if (payload.expectedRevision !== undefined) {
+    if (!Number.isSafeInteger(payload.expectedRevision) || (payload.expectedRevision as number) < 0) throw new DocumentValidationError("expectedRevision is invalid");
+    changes.expectedRevision = payload.expectedRevision as number;
+  }
   if (Object.keys(changes).length === 0) throw new DocumentValidationError("no changes supplied");
   return changes;
 }
@@ -615,6 +856,9 @@ async function updatePage(context: AppContext, documentOnly = false) {
     const body = await readJsonBody(context);
     const payload = documentOnly && isDocumentBody(body) ? { document: body } : asRecord(body);
     const changes = parsePageChanges(payload, documentOnly);
+    if (changes.expectedRevision !== undefined && changes.expectedRevision !== current.current_revision) {
+      return jsonError(context, 409, "stale_revision", "The page has changed; refresh before saving");
+    }
     const title = changes.title ?? current.title;
     const slug = changes.slug && changes.slug !== current.slug ? await uniqueSlug(context.env.DB, changes.slug) : current.slug;
     const parentId = changes.parentId === undefined ? current.parent_id : changes.parentId;
@@ -864,27 +1108,36 @@ app.use("/api/*", sameOriginMutationProtection);
 app.get("/api/health", (context) => context.json({ ok: true, service: "potion" }));
 app.get("/api/session", sessionStatus);
 app.get("/api/session/status", sessionStatus);
+app.post("/api/bootstrap", bootstrap);
 app.post("/api/session/login", login);
 app.post("/api/session/logout", logout);
 app.delete("/api/session", logout);
 app.get("/api/workspace", requireAuth, workspaceState);
-app.put("/api/workspace", requireAuth, updateWorkspace);
+app.put("/api/workspace", requireAuth, requireRole("owner"), updateWorkspace);
+app.post("/api/invitations/preview", previewInvite);
+app.post("/api/invitations/accept", acceptInvite);
+app.get("/api/workspace/invitations", requireAuth, requireRole("owner"), workspaceInvitations);
+app.post("/api/workspace/invitations", requireAuth, requireRole("owner"), workspaceInvitations);
+app.delete("/api/workspace/invitations/:id", requireAuth, requireRole("owner"), revokeWorkspaceInvitation);
+app.get("/api/workspace/members", requireAuth, requireRole("owner"), workspaceMembers);
+app.patch("/api/workspace/members/:userId", requireAuth, requireRole("owner"), workspaceMembers);
+app.delete("/api/workspace/members/:userId", requireAuth, requireRole("owner"), workspaceMembers);
 app.get("/api/pages/tree", requireAuth, pageTree);
 app.get("/api/pages", requireAuth, listPages);
-app.post("/api/pages", requireAuth, createPage);
+app.post("/api/pages", requireAuth, requireRole("owner", "editor"), createPage);
 app.get("/api/pages/:id", requireAuth, readPage);
-app.patch("/api/pages/:id", requireAuth, (context) => updatePage(context));
-app.put("/api/pages/:id", requireAuth, (context) => updatePage(context));
-app.patch("/api/pages/:id/document", requireAuth, (context) => updatePage(context, true));
-app.put("/api/pages/:id/document", requireAuth, (context) => updatePage(context, true));
-app.post("/api/pages/:id/archive", requireAuth, (context) => archivePage(context, true));
-app.post("/api/pages/:id/unarchive", requireAuth, (context) => archivePage(context, false));
+app.patch("/api/pages/:id", requireAuth, requireRole("owner", "editor"), (context) => updatePage(context));
+app.put("/api/pages/:id", requireAuth, requireRole("owner", "editor"), (context) => updatePage(context));
+app.patch("/api/pages/:id/document", requireAuth, requireRole("owner", "editor"), (context) => updatePage(context, true));
+app.put("/api/pages/:id/document", requireAuth, requireRole("owner", "editor"), (context) => updatePage(context, true));
+app.post("/api/pages/:id/archive", requireAuth, requireRole("owner", "editor"), (context) => archivePage(context, true));
+app.post("/api/pages/:id/unarchive", requireAuth, requireRole("owner", "editor"), (context) => archivePage(context, false));
 app.get("/api/pages/:id/export.json", requireAuth, (context) => exportPage(context, "json"));
 app.get("/api/pages/:id/export.md", requireAuth, (context) => exportPage(context, "markdown"));
 app.get("/api/search", requireAuth, searchPages);
-app.post("/api/pages/:id/publish", requireAuth, (context) => publishPage(context, true));
-app.post("/api/pages/:id/unpublish", requireAuth, (context) => publishPage(context, false));
-app.delete("/api/pages/:id/publish", requireAuth, (context) => publishPage(context, false));
+app.post("/api/pages/:id/publish", requireAuth, requireRole("owner"), (context) => publishPage(context, true));
+app.post("/api/pages/:id/unpublish", requireAuth, requireRole("owner"), (context) => publishPage(context, false));
+app.delete("/api/pages/:id/publish", requireAuth, requireRole("owner"), (context) => publishPage(context, false));
 app.get("/api/export.json", requireAuth, (context) => exportWorkspace(context, "json"));
 app.get("/api/export.md", requireAuth, (context) => exportWorkspace(context, "markdown"));
 app.get("/p/:slug", publicPage);

@@ -1,8 +1,15 @@
 import type {
+  AcceptInvitationResponse,
   BlockDocument,
+  CurrentUser,
+  InvitationPreview,
+  InvitationDelivery,
   PageDetail,
   PageSummary,
   SessionState,
+  WorkspaceInvitation,
+  WorkspaceMember,
+  WorkspaceRole,
   WorkspaceState,
   WorkspaceUseCase,
 } from "../shared/contracts";
@@ -63,8 +70,78 @@ export function normalizeSession(value: unknown): SessionState {
       firstValue(session, ["authenticated", "isAuthenticated", "loggedIn"]),
       false,
     ),
+    bootstrapRequired: asBoolean(session.bootstrapRequired, false),
+    user: normalizeCurrentUser(session.user),
   };
 }
+
+function normalizeRole(value: unknown): WorkspaceRole | null {
+  return value === "owner" || value === "editor" || value === "viewer" ? value : null;
+}
+
+export function normalizeCurrentUser(value: unknown): CurrentUser | null {
+  if (!isRecord(value)) return null;
+  const id = firstValue(value, ["id", "userId"]);
+  const role = normalizeRole(value.role);
+  if (typeof id !== "string" || !id || !role) return null;
+  return {
+    id,
+    username: asString(value.username, ""),
+    displayName: asString(value.displayName, asString(value.username, "")),
+    email: typeof value.email === "string" ? value.email : null,
+    role,
+    status: value.status === "disabled" ? "disabled" : "active",
+  };
+}
+
+function normalizeUnixTime(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? Math.floor(parsed / 1_000) : null;
+  }
+  return null;
+}
+
+function normalizeMember(value: unknown): WorkspaceMember | null {
+  if (!isRecord(value)) return null;
+  const id = firstValue(value, ["id", "userId"]);
+  const role = normalizeRole(value.role);
+  if (typeof id !== "string" || !id || !role) return null;
+  return {
+    id,
+    userId: typeof value.userId === "string" ? value.userId : id,
+    username: asString(value.username, ""),
+    displayName: asString(value.displayName, asString(value.username, "")),
+    email: typeof value.email === "string" ? value.email : null,
+    role,
+    createdAt: asString(value.createdAt, ""),
+  };
+}
+
+function normalizeInvitation(value: unknown): WorkspaceInvitation | null {
+  if (!isRecord(value) || typeof value.id !== "string" || (value.role !== "editor" && value.role !== "viewer")) return null;
+  return {
+    id: value.id,
+    workspaceId: asNumber(value.workspaceId, 1),
+    role: value.role,
+    deliveryEmail: typeof firstValue(value, ["deliveryEmail", "email"]) === "string" ? firstValue(value, ["deliveryEmail", "email"]) as string : null,
+    deliveryStatus: (value.delivery === "not_requested" || value.delivery === "not_configured" || value.delivery === "pending" || value.delivery === "sent" || value.delivery === "failed" ? value.delivery : "not_requested") as InvitationDelivery,
+    deliveryError: typeof value.deliveryError === "string" ? value.deliveryError : null,
+    expiresAt: normalizeUnixTime(value.expiresAt) ?? 0,
+    createdByUserId: asString(value.createdByUserId, ""),
+    createdAt: asString(value.createdAt, ""),
+    acceptedAt: normalizeUnixTime(value.acceptedAt),
+    revokedAt: normalizeUnixTime(value.revokedAt),
+  };
+}
+
+export type InvitationLookup =
+  | { status: "valid"; invitation: InvitationPreview }
+  | { status: "expired" | "revoked" | "used" };
+
+export type CreatedInvitation = { invitation: WorkspaceInvitation; inviteUrl: string; delivery: InvitationDelivery };
+export type InvitationSettings = { invitations: WorkspaceInvitation[]; emailConfigured: boolean };
 
 export function normalizeWorkspace(value: unknown): WorkspaceState {
   const payload = unwrap(value);
@@ -162,10 +239,23 @@ export const api = {
     return normalizeSession(await request<unknown>("/api/session"));
   },
 
-  async login(password: string): Promise<SessionState> {
+  async bootstrapOwner(input: { legacyPassphrase: string; username: string; displayName: string; email?: string; password: string }): Promise<SessionState> {
+    return normalizeSession(await request<unknown>("/api/bootstrap", {
+      method: "POST",
+      body: JSON.stringify({
+        bootstrapPassword: input.legacyPassphrase,
+        username: input.username,
+        displayName: input.displayName,
+        email: input.email,
+        password: input.password,
+      }),
+    }));
+  },
+
+  async login(input: { identifier: string; password: string }): Promise<SessionState> {
     return normalizeSession(await request<unknown>("/api/session/login", {
       method: "POST",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(input),
     }));
   },
 
@@ -182,6 +272,70 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(input),
     }));
+  },
+
+  async previewInvitation(token: string): Promise<InvitationLookup> {
+    const payload = unwrap(await request<unknown>("/api/invitations/preview", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }));
+    if (!isRecord(payload)) throw new ApiRequestError("The invitation response was invalid.", 500, "INVALID_INVITATION");
+    if (payload.valid === true && (payload.role === "editor" || payload.role === "viewer")) {
+      const expiresAt = normalizeUnixTime(payload.expiresAt);
+      if (expiresAt === null) throw new ApiRequestError("The invitation expiry was invalid.", 500, "INVALID_INVITATION");
+      return { status: "valid", invitation: { valid: true, workspaceName: asString(payload.workspaceName, "Potion"), role: payload.role, expiresAt } };
+    }
+    return { status: payload.state === "revoked" ? "revoked" : payload.state === "accepted" || payload.state === "used" ? "used" : "expired" };
+  },
+
+  async acceptInvitation(input: { token: string; username: string; displayName: string; email?: string; password: string }): Promise<AcceptInvitationResponse> {
+    const payload = unwrap(await request<unknown>("/api/invitations/accept", { method: "POST", body: JSON.stringify(input) }));
+    if (!isRecord(payload)) throw new ApiRequestError("The invitation response was invalid.", 500, "INVALID_INVITATION");
+    const membership = normalizeMember(payload.membership);
+    if (!membership) throw new ApiRequestError("The invitation membership was invalid.", 500, "INVALID_INVITATION");
+    return { session: normalizeSession(payload.session), membership };
+  },
+
+  async listMembers(): Promise<WorkspaceMember[]> {
+    const payload = unwrap(await request<unknown>("/api/workspace/members"));
+    const members = isRecord(payload) && Array.isArray(payload.members) ? payload.members : [];
+    return members.flatMap((member) => {
+      const normalized = normalizeMember(member);
+      return normalized ? [normalized] : [];
+    });
+  },
+
+  async changeMemberRole(userId: string, role: Exclude<WorkspaceRole, "owner">): Promise<void> {
+    await request<unknown>(`/api/workspace/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify({ role }) });
+  },
+
+  async removeMember(userId: string): Promise<void> {
+    await request<unknown>(`/api/workspace/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+  },
+
+  async listInvitationSettings(): Promise<InvitationSettings> {
+    const payload = unwrap(await request<unknown>("/api/workspace/invitations"));
+    const invitations = isRecord(payload) && Array.isArray(payload.invitations) ? payload.invitations : [];
+    return {
+      invitations: invitations.flatMap((invitation) => {
+        const normalized = normalizeInvitation(invitation);
+        return normalized ? [normalized] : [];
+      }),
+      emailConfigured: isRecord(payload) && payload.emailConfigured === true,
+    };
+  },
+
+  async createInvitation(input: { role: Exclude<WorkspaceRole, "owner">; expiresInHours: number; email?: string; sendEmail?: boolean }): Promise<CreatedInvitation> {
+    const payload = unwrap(await request<unknown>("/api/workspace/invitations", { method: "POST", body: JSON.stringify(input) }));
+    if (!isRecord(payload)) throw new ApiRequestError("The invitation response was invalid.", 500, "INVALID_INVITATION");
+    const invitation = normalizeInvitation(payload.invitation);
+    if (!invitation || typeof payload.inviteUrl !== "string") throw new ApiRequestError("The invitation response was invalid.", 500, "INVALID_INVITATION");
+    const delivery = payload.delivery === "not_configured" || payload.delivery === "pending" || payload.delivery === "sent" || payload.delivery === "failed" ? payload.delivery : "not_requested";
+    return { invitation, inviteUrl: payload.inviteUrl, delivery };
+  },
+
+  async revokeInvitation(invitationId: string): Promise<void> {
+    await request<unknown>(`/api/workspace/invitations/${encodeURIComponent(invitationId)}`, { method: "DELETE" });
   },
 
   async listPages(includeArchived = false): Promise<PageSummary[]> {
@@ -215,6 +369,7 @@ export const api = {
       body: JSON.stringify({
         title: input.title,
         document: input.document,
+        expectedRevision: input.revision,
       }),
     }));
     if (!page) throw new ApiRequestError("The saved page response was invalid.", 500, "INVALID_PAGE");

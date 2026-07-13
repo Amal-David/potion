@@ -3,10 +3,20 @@ const encoder = new TextEncoder();
 export const SESSION_COOKIE = "potion_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 export const PBKDF2_FALLBACK_ITERATIONS = 150_000;
+export const ACCOUNT_PASSWORD_MIN_LENGTH = 12;
+export const ACCOUNT_PASSWORD_MAX_LENGTH = 512;
+export const ACCOUNT_PASSWORD_MAX_BYTES = 1_024;
+export const ACCOUNT_PASSWORD_ITERATIONS = 310_000;
 
 export interface PasswordEnvironment {
+  BOOTSTRAP_PASSWORD_HASH?: string;
   OWNER_PASSWORD_HASH?: string;
   OWNER_PASSWORD?: string;
+}
+
+export interface PasswordValidationResult {
+  valid: boolean;
+  message?: string;
 }
 
 interface ParsedPasswordHash {
@@ -102,6 +112,47 @@ export function encodePbkdf2Hash(password: string, salt: Uint8Array, iterations 
   );
 }
 
+export function validateAccountPassword(password: string): PasswordValidationResult {
+  if (typeof password !== "string") {
+    return { valid: false, message: "password must be a string" };
+  }
+  if (password.length < ACCOUNT_PASSWORD_MIN_LENGTH) {
+    return { valid: false, message: `password must be at least ${ACCOUNT_PASSWORD_MIN_LENGTH} characters` };
+  }
+  if (password.length > ACCOUNT_PASSWORD_MAX_LENGTH || utf8(password).byteLength > ACCOUNT_PASSWORD_MAX_BYTES) {
+    return { valid: false, message: "password is too long" };
+  }
+  return { valid: true };
+}
+
+function assertValidAccountPassword(password: string): void {
+  const result = validateAccountPassword(password);
+  if (!result.valid) {
+    throw new Error(result.message);
+  }
+}
+
+export async function hashAccountPassword(password: string, iterations = ACCOUNT_PASSWORD_ITERATIONS): Promise<string> {
+  assertValidAccountPassword(password);
+  if (!Number.isSafeInteger(iterations) || iterations < 10_000 || iterations > 1_000_000) {
+    throw new Error("PBKDF2 iterations are invalid");
+  }
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  return encodePbkdf2Hash(password, salt, iterations);
+}
+
+export async function verifyAccountPassword(password: string, encoded: string): Promise<boolean> {
+  if (!validateAccountPassword(password).valid || typeof encoded !== "string" || encoded.length > 1_024) {
+    return false;
+  }
+  try {
+    return await verifyPbkdf2Password(password, encoded);
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyPbkdf2Password(password: string, encoded: string): Promise<boolean> {
   const parsed = parsePbkdf2Hash(encoded);
   if (!parsed) {
@@ -137,15 +188,31 @@ export async function verifyConfiguredPassword(
   return equalBytes(actual, expected);
 }
 
-export async function createSessionToken(): Promise<string> {
+async function createRandomToken(): Promise<string> {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return base64UrlEncode(bytes);
 }
 
-export async function hashSessionToken(token: string): Promise<string> {
+async function hashToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", utf8(token));
   return base64UrlEncode(new Uint8Array(digest));
+}
+
+export async function createSessionToken(): Promise<string> {
+  return createRandomToken();
+}
+
+export async function hashSessionToken(token: string): Promise<string> {
+  return hashToken(token);
+}
+
+export async function createInviteToken(): Promise<string> {
+  return createRandomToken();
+}
+
+export async function hashInviteToken(token: string): Promise<string> {
+  return hashToken(token);
 }
 
 export async function signSessionToken(token: string, secret: string): Promise<string> {

@@ -18,17 +18,18 @@ The product is free-tier first, not unlimited. A normal personal workspace must 
 - The user owns the deployment and data.
 - Free-tier constraints are product requirements and executable checks.
 - Private editing is the source of truth; public publishing is an explicit action.
-- Export and recovery arrive before collaboration or AI.
+- Export and recovery remain prerequisites for collaboration and AI.
 - Agent automation uses scoped APIs, never disposable account rotation or quota sharding.
 
-## V1: Personal Workspace
+## V1: Personal Workspace And Collaboration
 
 Status: implemented locally.
 
 ### Outcomes
 
 - Deploy one Worker with Static Assets and one D1 database.
-- Sign in as the single owner without email or a custom domain.
+- Bootstrap an initial owner account without email or a custom domain, then sign in with an account username or email and password.
+- Collaborate as an owner, editor, or viewer through secure invitation links without requiring email.
 - Complete a guided workspace setup flow and land in a familiar monochrome workspace shell.
 - Create nested pages, edit structured blocks, search, archive, and restore content.
 - Navigate Home, Private pages, Templates, Settings, and Trash on desktop or mobile.
@@ -48,8 +49,8 @@ Status: implemented locally.
 
 - React, Vite, and TipTap client delivered through Worker Static Assets.
 - Hono API in the same Worker.
-- D1 tables for pages, block documents, bounded revisions, sessions, and publish state.
-- PBKDF2 owner passphrase verification and signed HTTP-only sessions.
+- D1 tables for pages, block documents, bounded revisions, accounts, memberships, invitations, user-bound sessions, and publish state.
+- PBKDF2 bootstrap and account-password verification with signed HTTP-only sessions.
 - No-store public responses in V1 so unpublish takes effect immediately.
 - Local draft recovery until the server acknowledges a save.
 
@@ -60,7 +61,8 @@ Status: implemented locally.
 - Private content is inaccessible without a valid session.
 - Public routes reveal only currently published, non-archived pages.
 - `pnpm check` passes the free-tier guard, typecheck, tests, and production build.
-- Deployment needs no runtime product beyond Workers Free Static Assets and D1.
+- Deployment needs no runtime product beyond one Workers Free Worker with Static Assets and one D1 database.
+- Owner, editor, and viewer permissions are enforced server-side; invitations are single-use, expiring, revocable, and hash-at-rest.
 
 ## V2: Structured Knowledge And Agents
 
@@ -88,7 +90,7 @@ Status: implemented locally.
 - API tokens are revocable, hashed at rest, and narrower than owner sessions.
 - Agent actions appear in a bounded audit log.
 
-## V3: Collaboration And Assistance
+## V3: Realtime Collaboration And Assistance
 
 ### Outcomes
 
@@ -97,7 +99,6 @@ Status: implemented locally.
 
 ### Scope
 
-- Members, roles, invitations, comments, and review approvals.
 - Durable Object-backed collaboration sessions using the SQLite storage backend available to Free accounts.
 - Optional realtime presence and conflict-aware editing.
 - Workers AI features for summaries, titles, task extraction, and search enrichment.
@@ -108,7 +109,7 @@ Status: implemented locally.
 
 ### V3 constraints
 
-- Collaboration and AI are optional modules, not requirements for opening existing pages.
+- Realtime collaboration and AI are optional modules, not requirements for opening existing pages.
 - Potion reports approaching limits before enabling high-write or high-request workflows.
 - No feature silently upgrades an account or creates billable usage.
 
@@ -117,7 +118,7 @@ Status: implemented locally.
 - A complete Notion clone.
 - Infinite free multi-tenant hosting operated from one account.
 - Disposable Cloudflare account creation or quota aggregation.
-- Outbound email infrastructure in V1.
+- Required outbound email infrastructure. Invitation links are complete without email; email delivery is an optional external-provider integration.
 - Arbitrary HTML execution inside documents or public pages.
 
 ## Success Measures

@@ -15,7 +15,7 @@ pnpm exec wrangler d1 export potion \
   --output="backups/potion-$(date -u +%Y%m%dT%H%M%SZ).sql"
 ```
 
-Check that the file is non-empty, encrypt it at rest, and keep a copy in storage that is independent of the Cloudflare account. Do not commit `backups/` or upload it to a public bucket.
+Check that the file is non-empty, encrypt it at rest, and keep a copy in storage that is independent of the Cloudflare account. Do not commit `backups/` or upload it to a public bucket. The SQL export includes account records, password hashes, hashed session and invitation tokens, memberships, and any invitation delivery metadata; handle it as sensitive data.
 
 The official procedure is [D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) and the command reference is [D1 Wrangler commands](https://developers.cloudflare.com/d1/wrangler-commands/). Cloudflare documents a 5 GiB `d1 execute --file` import limit; split a larger SQL file before importing.
 
@@ -40,7 +40,7 @@ pnpm exec wrangler d1 execute potion \
   --file="backups/potion-YYYYMMDDTHHMMSSZ.sql"
 ```
 
-The SQL export and restore path is separate from migrations. After recovery, reconcile the restored schema with the committed migration history before deploying application code.
+The SQL export and restore path is separate from migrations. After recovery, reconcile the restored schema with the committed migration history before deploying application code. In particular, `0003_collaboration.sql` replaces anonymous sessions with user-bound sessions and drops legacy sessions; restoring a database from before that migration requires applying `0003` and signing users in again.
 
 ## Point-in-time recovery
 
@@ -70,7 +70,7 @@ JSON is the lossless product export and the preferred format for re-import or mi
 - explicit `null` values where the contract allows them, rather than silently dropping fields
 - stable page IDs so parent relationships and future imports remain intact
 
-JSON exports must never contain `OWNER_PASSWORD_HASH`, `SESSION_SECRET`, session cookies, or other runtime secrets. The export timestamp may change between identical exports; the page order and content should otherwise be deterministic.
+JSON exports must never contain `BOOTSTRAP_PASSWORD_HASH`, `OWNER_PASSWORD_HASH`, `SESSION_SECRET`, password hashes, invitation tokens, session cookies, email-provider credentials, or other runtime secrets. The export timestamp may change between identical exports; the page order and content should otherwise be deterministic.
 
 ## Markdown product export
 
@@ -81,7 +81,7 @@ Markdown is the human-readable companion export, not a lossless replacement for 
 - preserve ordinary headings, paragraphs, lists, task lists, links, emphasis, and code blocks when representable in Markdown
 - include minimal front matter or comments for stable page ID, parent ID, slug, publication state, revision, and update time
 - make unsupported block attributes visible or explainable rather than silently deleting content
-- exclude password hashes, session secrets, cookies, and other runtime credentials
+- exclude account password hashes, invitation tokens, session secrets, cookies, and other runtime credentials
 
 Markdown is for reading, sharing, and inspection. Use the JSON export or D1 SQL export for a round-trip restore.
 
@@ -90,6 +90,6 @@ Markdown is for reading, sharing, and inspection. Use the JSON export or D1 SQL 
 1. Stop editing and record the incident time and the last known-good export.
 2. Choose the least destructive recovery point: a verified JSON/Markdown export, a SQL export, or a D1 Time Travel bookmark.
 3. Restore into a fresh D1 database when possible and inspect representative pages, parent relationships, revisions, and publication flags.
-4. Reconcile migrations and secrets before deploying the recovered application.
+4. Reconcile migrations and secrets before deploying the recovered application. Reapply `0003_collaboration.sql` when recovering a pre-collaboration export, then expect old anonymous sessions to be invalid.
 5. Verify health, authentication, reads, writes, and public-page behavior manually.
 6. Keep the original database and recovery artifacts until the restored deployment has been checked.

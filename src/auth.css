@@ -1,0 +1,28 @@
+.auth-shell, .invitation-shell { min-height: 100vh; padding: 32px 24px; background: #fff; color: #191919; }
+.auth-shell { display: flex; flex-direction: column; align-items: center; }
+.auth-wordmark { align-self: flex-start; display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; }
+.auth-mark { display: inline-grid; width: 30px; height: 30px; place-items: center; border: 2px solid #191919; border-radius: 3px; font-family: Georgia, serif; font-size: 20px; font-weight: 700; }
+.auth-panel, .invitation-panel { width: min(100%, 400px); margin: auto; }
+.auth-panel { padding: 44px 0; }
+.auth-panel h1, .invitation-panel h1 { margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: 0; }
+.auth-intro { margin: 10px 0 28px; color: #787774; font-size: 14px; line-height: 1.5; }
+.auth-form { display: grid; gap: 8px; }
+.auth-form label { color: #5f5e5b; font-size: 12px; font-weight: 600; }
+.auth-form input { width: 100%; height: 40px; margin-bottom: 8px; padding: 0 11px; border: 1px solid #d3d3d1; border-radius: 4px; background: #fff; color: #191919; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .03); }
+.auth-form input:focus { border-color: #191919; outline: 0; }
+.auth-optional { color: #a5a5a3; font-weight: 400; }
+.auth-submit { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; margin-top: 4px; padding: 0 14px; border: 0; border-radius: 4px; background: #191919; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.auth-submit:hover:not(:disabled) { background: #333; }
+.auth-submit:disabled { cursor: not-allowed; opacity: .45; }
+.auth-error { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; color: #4b4b49; font-size: 12px; line-height: 1.4; }
+.invitation-shell { display: grid; place-items: center; }
+.invitation-panel { padding: 32px; border: 1px solid #e9e9e7; border-radius: 6px; }
+.auth-kicker { margin: 0 0 9px; color: #787774; font-size: 12px; font-weight: 600; }
+.invitation-details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 24px 0; padding: 13px; border-radius: 4px; background: #f7f7f5; }
+.invitation-details div { min-width: 0; }
+.invitation-details dt { margin-bottom: 4px; color: #787774; font-size: 11px; }
+.invitation-details dd { overflow: hidden; margin: 0; color: #191919; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize; }
+.invitation-status { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.invitation-status p { max-width: 300px; margin: 10px 0 0; color: #787774; font-size: 14px; line-height: 1.5; }
+.status-icon { display: grid; width: 34px; height: 34px; place-items: center; margin-bottom: 15px; border: 1px solid #d3d3d1; border-radius: 4px; }
+@media (max-width: 520px) { .auth-shell, .invitation-shell { padding: 22px 18px; } .auth-panel { margin: auto 0; } .invitation-panel { padding: 26px 20px; } .auth-panel h1, .invitation-panel h1 { font-size: 26px; } }

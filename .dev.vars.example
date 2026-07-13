@@ -1,5 +1,11 @@
-# Copy to .dev.vars for local development. OWNER_PASSWORD is accepted only on
-# localhost; production requires OWNER_PASSWORD_HASH instead.
-OWNER_PASSWORD=replace-with-a-local-passphrase
-OWNER_PASSWORD_HASH=
+# Copy to .dev.vars for local development. Never commit this file after filling values.
+BOOTSTRAP_PASSWORD_HASH=replace-with-a-pbkdf2-password-hash
+# Legacy fallback when BOOTSTRAP_PASSWORD_HASH is not set.
+OWNER_PASSWORD_HASH=replace-with-a-pbkdf2-password-hash
+OWNER_PASSWORD=replace-with-a-local-development-passphrase
 SESSION_SECRET=replace-with-a-long-random-secret
+# Optional invitation email. Link invitations work without these values.
+EMAIL_PROVIDER=replace-with-provider-name
+EMAIL_API_URL=https://api.example.invalid/send
+EMAIL_API_KEY=replace-with-provider-api-key
+EMAIL_FROM=Potion <noreply@example.invalid>

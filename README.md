@@ -1,14 +1,16 @@
 # Potion
 
-Potion is a self-owned writing and knowledge workspace. It is designed for one owner who wants a small, durable place to draft structured pages and publish selected pages without a separate SaaS account or storage product.
+Potion is a self-owned writing and knowledge workspace. It gives a small team a durable place to draft structured pages and publish selected pages without a separate SaaS account or storage product.
 
 The interface follows Notion's current monochrome workspace model: guided setup, a collapsible page tree, search and utility views, contextual formatting, slash commands, and a compact mobile editor. Potion keeps its own name and implementation while using those familiar interaction patterns.
 
-## V1 scope
+## Scope
 
-V1 is intentionally narrow:
+Potion keeps a deliberately small deployment footprint:
 
-- one password-gated owner workspace
+- one Cloudflare Worker with Worker Static Assets and one D1 database on Cloudflare Free
+- an initial owner account, followed by owner, editor, and viewer accounts
+- secure link invitations for editors and viewers, without requiring email
 - persisted onboarding and workspace identity
 - nested pages with titles, slugs, icons, and ordering
 - Home, Search, Templates, Settings, and Trash views
@@ -16,7 +18,7 @@ V1 is intentionally narrow:
 - archive and publish states, including public page routes
 - a React client served by a Cloudflare Worker with D1 persistence
 
-Teams, multi-user permissions, billing, file uploads, and R2 are outside V1. V1 is implemented and locally verifiable; this repository does not claim a live deployment.
+File uploads, R2, realtime collaboration, billing, and multi-workspace tenancy are outside this scope. Potion is locally verifiable; this repository does not claim a live deployment. See [docs/COLLABORATION.md](docs/COLLABORATION.md) for account, role, invitation, and optional-email behavior.
 
 ## Stack
 
@@ -40,11 +42,11 @@ pnpm db:migrate:local
 pnpm dev
 ```
 
-Set a local-only `OWNER_PASSWORD` and a long random `SESSION_SECRET` in `.dev.vars`, then open the URL printed by Vite. The Cloudflare Vite plugin runs the React client and Worker together against local D1.
+Set a local-only `OWNER_PASSWORD` and a long random `SESSION_SECRET` in `.dev.vars`, then open the URL printed by Vite. For collaboration bootstrap, use `BOOTSTRAP_PASSWORD_HASH`; `OWNER_PASSWORD_HASH` remains a legacy fallback. The Cloudflare Vite plugin runs the React client and Worker together against local D1.
 
 The local database is disposable development state. Use [docs/DEPLOY.md](docs/DEPLOY.md) for the Cloudflare Free deployment path and [docs/BACKUP.md](docs/BACKUP.md) for recovery.
 
-The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PRD.md).
+The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PRD.md). Collaboration setup and migration details are in [docs/COLLABORATION.md](docs/COLLABORATION.md).
 
 ## Commands
 
@@ -56,7 +58,7 @@ The phased product scope and acceptance boundaries live in [docs/PRD.md](docs/PR
 | `pnpm test` | Run the Vitest suite once |
 | `pnpm check` | Run the free-tier guard, typecheck, tests, and production build |
 | `pnpm free-tier:check` | Reject Cloudflare bindings outside the V1 free-tier contract |
-| `pnpm password:hash` | Interactively generate the production owner password hash |
+| `pnpm password:hash` | Interactively generate a PBKDF2 password hash for bootstrap or account setup |
 | `pnpm db:migrate:local` | Apply D1 migrations to the local database |
 | `pnpm db:migrate:remote` | Apply D1 migrations to the configured remote database |
 | `pnpm deploy` | Deploy the Worker and Static Assets with Wrangler |
